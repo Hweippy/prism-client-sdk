@@ -11,8 +11,8 @@ pub const BISONFI_TRAILING_ACCOUNT: Pubkey =
 
 /// Accounts for Prism's BisonFi market adapter.
 ///
-/// Prism currently supports only the pool's canonical mint A to mint B
-/// direction. Callers must not use this shape for mint B to mint A routes.
+/// Prism trades both directions with this shape; the slice keeps vault A then
+/// vault B for either direction. Pools with a Token-2022 mint are left out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BisonFiAccounts {
     pub pool: Pubkey,

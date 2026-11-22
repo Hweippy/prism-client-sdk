@@ -58,7 +58,8 @@ pub struct FindArbParams {
     /// Use all supplied pools as an ordered 2..=5-hop route; defaults to false.
     /// Skips on-chain route discovery and candidate selection, but still optimizes
     /// the input amount and enforces profit checks. Prism validates pool connectivity
-    /// and a simple cycle back to the base mint on-chain. Autosizing is disabled.
+    /// and a simple cycle back to the base mint on-chain. Autosizing applies as for
+    /// an unordered menu.
     pub ordered_route: bool,
     /// Minimum realized profit floor in `base.mint` atomic units; defaults to 0.
     ///
@@ -66,15 +67,17 @@ pub struct FindArbParams {
     /// token units, so callers must convert any native SOL tip into base units
     /// before building the instruction.
     pub min_profit_base_units: u64,
-    /// Manual/fallback tick or bin walk depth; defaults to 20.
-    /// Used when autosizing is disabled or does not choose a depth.
+    /// Manual walk horizon; defaults to 20.
+    /// With autosizing off, the total bin, tick or book-level steps across the
+    /// route. With autosizing on, it does not set the depth; keep it nonzero,
+    /// since Manifest pools read past their top book levels only when it is.
     pub max_dynamic_walk_steps: u8,
     /// Compute-unit allowance for Prism alone; defaults to None (autosizing disabled).
     /// Some(0) also encodes the disabled wire value.
     ///
     /// This is a caller assertion, not the transaction compute-unit limit or
-    /// Prism's actual remaining compute units. Ordered routes always use the
-    /// manual/fallback walk depth, even when this allowance is nonzero.
+    /// Prism's actual remaining compute units. A nonzero value sizes the walk of
+    /// every route, unordered or ordered, 2 to 5 hops, from this allowance.
     pub prism_cu_budget: Option<u32>,
     /// Optional additive fee on the same realized profit basis as Prism; defaults to None.
     pub extra_fee: Option<ExtraFee>,
@@ -91,7 +94,7 @@ impl FindArbParams {
     /// Creates parameters from the four required account inputs.
     ///
     /// Defaults: flashloan and fail_if_no_profit enabled, zero minimum profit,
-    /// unordered route discovery, 20 manual/fallback walk steps, no autosizing
+    /// unordered route discovery, 20 manual walk steps, no autosizing
     /// budget, and no extra fee.
     /// Disable flashloan for USDT/USD1 bases. Validation occurs when calling
     /// [`build_find_arb_instruction`], not in this constructor.

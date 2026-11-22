@@ -22,6 +22,7 @@ This crate is intentionally narrow. Callers must provide every account pubkey fr
 
 - [Supported Programs](#supported-programs)
 - [Route Shape](#route-shape)
+- [Pools Prism Leaves Out](#pools-prism-leaves-out)
 - [Arguments and Defaults](#arguments-and-defaults)
 - [Rust Examples](#rust-examples)
 - [Instruction Data](#instruction-data)
@@ -60,11 +61,25 @@ This crate is intentionally narrow. Callers must provide every account pubkey fr
 
 ## Route Shape
 
-Prism discovers 2-hop and constrained 3-hop routes from an unordered pool menu by default. Set `ordered_route = true` to submit an exact route of 2–5 swap legs, including 4- and 5-hop routes.
+Prism discovers routes of 2 to 5 hops from an unordered pool menu by default. Set `ordered_route = true` to submit an exact route of 2–5 swap legs instead.
 
-The `base` mint and `route_mints` fields have the same meaning in both routing modes. `base` is the cycle's base token, and `route_mints` contains every non-base mint the submitted pool graph may touch. For a 2-hop route, that is usually one target mint. For a 3-hop route, include both non-base mints in the triangle.
+The `base` mint and `route_mints` fields have the same meaning in both routing modes. `base` is the cycle's base token, and `route_mints` contains every non-base mint the submitted pool graph may touch. For a 2-hop route, that is usually one target mint. For a 3-hop route, include both non-base mints in the triangle; for a 4- or 5-hop route, all three or four of its non-base mints.
 
-With the default `ordered_route = false`, `pools` is an unordered pool menu. Prism reads each pool's endpoint mints on-chain, builds the candidate graph, and chooses the executable route order itself. Pools that touch `base` can become direct edges for 2-hop routes. Pools that do not touch `base`, but connect two submitted `route_mints`, can become the middle bridge edge of a 3-hop route. Submitting bridge pools for possible 3-hop routes does not disable 2-hop evaluation; Prism evaluates direct 2-hop candidates from the same pool menu when matching base-touching pools are present. The order of `pools` only controls instruction serialization; it does not force route execution order.
+With the default `ordered_route = false`, `pools` is an unordered pool menu. Prism reads each pool's endpoint mints on-chain, builds the candidate graph, and chooses the executable route order itself. Pools that touch `base` can become direct edges for 2-hop routes, and the first or last edge of a longer route. Pools that do not touch `base`, but connect two submitted `route_mints`, can become the middle edges of a 3- to 5-hop route. Submitting bridge pools for possible longer routes does not disable 2-hop evaluation; Prism evaluates direct 2-hop candidates from the same pool menu when matching base-touching pools are present. The order of `pools` only controls instruction serialization; it does not force route execution order.
+
+### Pools Prism Leaves Out
+
+In an unordered menu, Prism leaves out a pool it cannot trade or price exactly and scouts the rest of the menu; the log shows `skip pool` with the pool's slot, market ID and reason code. On an ordered route the same pool ends the attempt: a pool-state error fails the instruction, and an untradable pool reads as no profit. Prism leaves out:
+
+- a paused pool, a Meteora Pools stable (depeg) pool, a Raydium v4 pool that cannot swap, a pool configuration the adapter does not support, and a HumidiFi pool version newer than Prism knows;
+- a CLMM or Whirlpool pool with no initialized tick array in the swap direction, or a stale tick-array window;
+- a Token-2022 mint with an active transfer hook, `NonTransferable`, a paused mint, or an unsupported extension;
+- a Token-2022 mint with an active transfer fee, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Raydium CLMM Token-2022, Orca Whirlpool Token-2022, Manifest, and Pumpfun AMM v2 on its quote mint, where Prism prices the fee. A pool on another market that touches a fee mint is left out too;
+- a Pumpfun AMM market 7 pool without cashback (use market 30), or a market 7 pool quoted in another mint than WSOL without its cashback account;
+- a HumidiFi pool when the same instruction also names Tessera or BisonFi, since HumidiFi then prices the swap differently;
+- a BisonFi pool with a Token-2022 mint.
+
+On routes of 3 to 5 hops, Prism also leaves out these bridge or middle legs: a pool between two Token-2022 mints, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Raydium CLMM, Orca Whirlpool, Manifest and Pumpfun AMM v2; a HumidiFi or Byreal dynamic-fee bridge with a Token-2022 mint; and a Pumpfun AMM market 7 pool anywhere but the first or last leg.
 
 ## Arguments and Defaults
 
@@ -77,11 +92,11 @@ With the default `ordered_route = false`, `pools` is an unordered pool menu. Pri
 | `route_mints` | `Vec<MintAccount>` | Required | Nonempty list of unique non-base target/bridge mints and user token accounts. |
 | `pools` | `Vec<MarketAccounts>` | Required | Nonempty pool menu; with `ordered_route = true`, exactly 2–5 pools in execution order. |
 | `flashloan` | `bool` | `true` | Borrow from Prism's base vault. Disable for USDT/USD1; flashloans support WSOL/USDC only. |
-| `ordered_route` | `bool` | `false` | Skip route discovery and candidate selection; validate and optimize the supplied route. Disables autosizing. |
+| `ordered_route` | `bool` | `false` | Skip route discovery and candidate selection; validate and optimize the supplied route. Autosizing still applies. |
 | `fail_if_no_profit` | `bool` | `true` | Fail when no profitable execution occurs. |
 | `min_profit_base_units` | `u64` | `0` | Minimum realized profit in base-mint atomic units; does not automatically cover transaction fees or tips. |
-| `max_dynamic_walk_steps` | `u8` | `20` | Manual/fallback tick or bin walk depth. |
-| `prism_cu_budget` | `Option<u32>` | `None` | Prism-only CU allowance; nonzero enables autosizing for eligible unordered 2-hop routes. `None` or `Some(0)` disables it. |
+| `max_dynamic_walk_steps` | `u8` | `20` | Manual walk horizon: total bin, tick or book-level steps across the route when autosizing is off. Keep it nonzero with autosizing too (see [Autosizing](#autosizing)). |
+| `prism_cu_budget` | `Option<u32>` | `None` | Prism-only CU allowance; nonzero enables autosizing for every route, unordered or ordered, 2 to 5 hops. `None` or `Some(0)` selects the manual walk. |
 | `extra_fee` | `Option<ExtraFee>` | `None` | Optional additive fee, separate from Prism's own fee. |
 
 Each `MintAccount` requires `mint`, `token_program`, and `user_ata` (all `Pubkey`). When supplied, `ExtraFee` requires `token_account: Pubkey` (an initialized base-mint token account) and `bps: u16` (`1..=8999`). The constructor stores the inputs; `build_find_arb_instruction` performs SDK validation.
@@ -155,13 +170,17 @@ params.extra_fee = Some(prism_client_sdk::ExtraFee {
 
 ### Autosizing
 
-Autosizing chooses the dynamic walk depth for eligible Pump/DLMM winners from the supplied CU allowance. Enable it before building the instruction:
+Autosizing sizes the route's walk (DLMM bins, CLMM and Whirlpool ticks, order-book levels and other stepped liquidity) from the supplied CU allowance. Enable it before building the instruction:
 
 ```rust
 params.prism_cu_budget = Some(320_000);
 ```
 
-Autosizing is disabled by default and always bypassed for ordered routes (including 2-hop) and routes of 3 or more hops. These routes use the manual/fallback walk setting. The allowance covers the Prism instruction alone. Other winners, or routes for which the sizing model is unavailable, use `max_dynamic_walk_steps` as fallback; constant-product pools do not use dynamic walk sizing.
+Autosizing is disabled by default. When enabled, it applies to every route Prism executes: unordered menus and ordered routes, 2 to 5 hops, on every supported market. Prism keeps its own running count of the compute it has used. Before each walk step, it checks that the step plus the work left to finish the transaction still fits the allowance, less a small internal headroom. When the next step does not fit, the walk ends and Prism trades the best amount found so far. The walk also ends when liquidity or the supplied tick, bin or book accounts run out. Constant-product legs are solved in closed form and take no walk steps.
+
+The smallest walk always runs: Prism evaluates the first liquid step even when its estimate exceeds the allowance, so an allowance that is too small can still exceed the transaction's compute limit. The flashloan and an extra fee are charged against the same allowance.
+
+With autosizing on, `max_dynamic_walk_steps` no longer sets the walk depth, but keep it at a nonzero value such as the default: Manifest pools read the book past their top levels only when it is nonzero.
 
 Set the allowance to roughly **the transaction CU limit minus the compute needed by all other instructions**, with some extra headroom:
 
@@ -169,15 +188,15 @@ Set the allowance to roughly **the transaction CU limit minus the compute needed
 prism_cu_budget = transaction_cu_limit - non_prism_cu_reserve - safety_margin
 ```
 
-Reserve compute for instructions both before and after Prism, such as account creation, token transfers, and tip payments. Estimate their cost from simulation or representative transaction logs, allowing for variation. DEX swaps and other CPIs invoked by Prism are part of Prism's allowance; do not subtract them as separate instructions.
+Reserve compute for instructions both before and after Prism, such as account creation, token transfers, and tip payments. Estimate their cost from simulation or representative transaction logs, allowing for variation. DEX swaps and other CPIs invoked by Prism are part of Prism's allowance; do not subtract them as separate instructions. Prism already keeps its own headroom inside the allowance, so the margin only needs to cover variation in the other instructions.
 
 For example, with a transaction limit of **400,000 CU**, a **60,000 CU** reserve for other instructions, and **20,000 CU** of headroom, set `params.prism_cu_budget = Some(320_000)`. These are illustrative values; choose the reserve and margin for your transaction composition.
 
 Set the transaction's compute-unit limit separately. This parameter tells Prism how much compute to plan around; it does not raise the transaction limit or guarantee execution will fit. If the subtraction leaves no positive allowance, increase the transaction budget or reduce the other work; `Some(0)` disables autosizing rather than imposing a zero-CU cap.
 
-To disable autosizing, set `params.prism_cu_budget = None` (or `Some(0)`); `max_dynamic_walk_steps` then controls the manual tick/bin walk depth.
+To disable autosizing, set `params.prism_cu_budget = None` (or `Some(0)`). Prism then runs a manual walk: `max_dynamic_walk_steps` is a fixed horizon of walk steps, shared by all legs of the route, with no compute check. `0` walks only the first liquid step. A manual walk does not adapt to the transaction's compute limit; choose the limit and the step count together.
 
-### Three-hop pool menu
+### Three-hop pool menu (and longer)
 
 A 3-hop candidate supplies both non-base mints and three markets that form `BASE ↔ A ↔ B ↔ BASE`:
 
@@ -205,7 +224,7 @@ let pools = vec![
 ];
 ```
 
-The pool entries remain unordered; their mint connectivity determines the executable route.
+The pool entries remain unordered; their mint connectivity determines the executable route. A 4- or 5-hop menu adds the bridge markets between its non-base mints (`BASE ↔ A ↔ B ↔ C ↔ BASE`) and lists each of those mints in `route_mints`.
 
 ### Ordered routes (2–5 hops)
 
@@ -223,7 +242,7 @@ Prism uses every submitted pool in order, without route discovery or candidate s
 
 The SDK checks the 2–5 pool count and preserves pool account slices and market IDs in caller order. It does not fetch pool state or validate connectivity; those checks happen on-chain. Invalid routes fail. Valid routes still use input optimization and the usual profit checks, including `fail_if_no_profit` behavior.
 
-Ordered routes always bypass CU-based walk autosizing, even with a nonzero `prism_cu_budget`. `max_dynamic_walk_steps` is serialized unchanged: for 2 hops it supplies the manual depth; for 3–5 hops Prism divides it among dynamic DLMM/CL legs with ceiling rounding, before adapter-specific adjustments and caps. Input optimization retains up to 5 golden refinement iterations for 3–5 hops. Account, transaction-size, and compute limits still apply; a supported hop count alone does not guarantee a transaction fits.
+Unordered menus reach the same hop counts; an ordered route skips discovery and candidate selection. Sizing is the same as for an unordered menu: a nonzero `prism_cu_budget` autosizes the walk, and `None` or `Some(0)` runs the manual walk with `max_dynamic_walk_steps` as the route's total step horizon. A route whose order earns no profit, or that contains a pool Prism cannot trade (see [Pools Prism Leaves Out](#pools-prism-leaves-out)), reads as no profit rather than an error. Account, transaction-size, and compute limits still apply; a supported hop count alone does not guarantee a transaction fits.
 
 ## Instruction Data
 
@@ -233,7 +252,7 @@ FindArb uses discriminator **13**. Integer fields are little-endian:
 | --- | --- |
 | 0 | Discriminator: 13 |
 | 1 | Flags (bit 3 enables ordered routes; no extra bytes) |
-| 2 | `max_dynamic_walk_steps` (manual depth or autosizing fallback) |
+| 2 | `max_dynamic_walk_steps` (manual walk horizon) |
 | 3 | `num_mints` |
 | 4 | `num_pools` |
 | 5–12 | `min_profit_base_units` (u64) |
@@ -243,7 +262,7 @@ FindArb uses discriminator **13**. Integer fields are little-endian:
 
 Rust exposes `prism_cu_budget: Option<u32>` and `extra_fee: Option<ExtraFee>`.
 A budget of `None` or `Some(0)` encodes zero and disables autosizing;
-`Some(nonzero_budget)` enables it for eligible routes. Omitting `extra_fee`
+`Some(nonzero_budget)` enables it for every route. Omitting `extra_fee`
 removes its BPS field and account. Caller metadata may follow the declared
 market ID list.
 
@@ -273,7 +292,7 @@ bit 3: ordered_route (0x08), use all pools in submitted order
 bits 4–7: reserved, must be zero
 ```
 
-`num_mints` must be non-zero. The route mint list must not contain the base mint and must not contain duplicate mint pubkeys. Ordered routes require 2–5 pools. For unordered menus, the SDK does not expose Prism's high internal safety caps as client-side routing limits.
+`num_mints` must be non-zero. The route mint list must not contain the base mint and must not contain duplicate mint pubkeys. Ordered routes require 2–5 pools. For unordered menus, the SDK does not check Prism's internal safety caps: at most 16 route mints, 16 pools, and 8 Meteora DLMM pools per instruction. Real transactions hit the 64-account limit first.
 
 ## Settlement Accounts
 
@@ -438,12 +457,13 @@ MeteoraDlmmAccounts.host_fee_in
   None emits the DLMM program id placeholder.
 
 MeteoraDammV2Accounts.instructions_sysvar_or_program_sentinel
-  Some(SYSVAR_INSTRUCTIONS) for rate-limiter pools.
-  None emits the DAMM v2 program id sentinel.
+  Some(Sysvar1nstructions1111111111111111111111111) for rate-limiter pools.
+  None emits the DAMM v2 program id sentinel. Any other key fails on chain.
 
 PumpfunAmmAccounts.user_volume_accumulator_wsol_ata
   Some(account) for cashback pools.
-  None emits the Pumpfun AMM program id placeholder.
+  None emits the Pumpfun AMM program id placeholder. Prism trades market 7
+  only on cashback pools; submit other Pump pools as market 30.
 
 PumpfunAmmAccounts.pool_v2
   Some(account) for creator-feature pools.
@@ -452,7 +472,7 @@ PumpfunAmmAccounts.pool_v2
 
 CLMM current tick-array placeholder:
 
-`RaydiumClmm`, `Pancakeswap`, and `ByrealClmm` also accept the family's DEX program id in `tick_array_cur`. Use this only after checking that the mathematical current tick-array PDA does not exist, or when another supplied tick-array slot intentionally carries the first valid tick array for the swap direction. `tick_array_prev` and `tick_array_next` must not be program-id placeholders; any slot Prism may use as the first CPI tick array must be a loadable tick-array account.
+`RaydiumClmm`, `Pancakeswap`, and `ByrealClmm` also accept the family's DEX program id in `tick_array_cur`. The SDK emits that placeholder read-only (`W*` in the slices below): Prism leaves it out of the swap, and a writable program id would write-lock the DEX program. Use this only after checking that the mathematical current tick-array PDA does not exist, or when another supplied tick-array slot intentionally carries the first valid tick array for the swap direction. `tick_array_prev` and `tick_array_next` must not be program-id placeholders; any slot Prism may use as the first CPI tick array must be a loadable tick-array account.
 
 All other fields are required. The SDK does not invent dynamic pool accounts, derive user ATAs, discover token programs, choose tick arrays, check tick-array existence, or fetch state. It only selects a wire layout from the token programs the caller supplied.
 
@@ -507,7 +527,7 @@ Used by `RaydiumClmm`, `Pancakeswap`, and `ByrealClmm`.
 6      DEX program                        SDK constant for variant
 7  W   tick_array_bitmap_ext              caller
 8  W   tick_array_prev                    caller
-9  W   tick_array_cur                     caller, or DEX program id placeholder
+9  W*  tick_array_cur                     caller, or DEX program id placeholder
 10 W   tick_array_next                    caller
 ```
 
@@ -529,7 +549,7 @@ Automatically selected for `RaydiumClmm`, `Pancakeswap`, and `ByrealClmm` when e
 10     DEX program                        SDK constant for variant
 11 W   tick_array_bitmap_ext              caller
 12 W   tick_array_prev                    caller
-13 W   tick_array_cur                     caller, or DEX program id placeholder
+13 W*  tick_array_cur                     caller, or DEX program id placeholder
 14 W   tick_array_next                    caller
 ```
 
@@ -592,9 +612,7 @@ Automatically selected for `OrcaWhirlpool` when either supplied endpoint token p
 
 `W*`: a real account is writable. The DLMM program id placeholder is emitted
 read-only, so the transaction does not write-lock the DLMM program id (that lock
-conflicts with every other DLMM swap). This needs a Prism build at or after
-`a2706878`: older builds forward these slots writable and fail with
-`PrivilegeEscalation` on a read-only placeholder.
+conflicts with every other DLMM swap).
 
 The `prev/cur/next` field names are retained API names for the three fixed
 slots. Bitmap-aware callers may supply a compact directional live-array union
@@ -692,7 +710,7 @@ Use `MarketAccounts::PumpfunAmmV2(markets::pumpfun::PumpfunAmmV2Accounts { ... }
 
 `user` must equal `FindArbParams.signer`. User token accounts and token programs must match the corresponding `MintAccount` entries in `base` or `route_mints`, in pool base/quote order for either swap direction.
 
-Cashback pools must use market 7. The buyback recipient's quote-token ATA must already exist, even when its fee is zero. Both directions require the user's volume accumulator PDA; first use may create it and top up rent for an older pool account. The caller supplies these addresses. Market 30 requires a Prism deployment supporting this layout.
+Cashback pools must use market 7. The buyback recipient's quote-token ATA must already exist, even when its fee is zero. Both directions require the user's volume accumulator PDA; first use may create it and top up rent for an older pool account. The caller supplies these addresses.
 
 ### HumidiFi Swap v2
 
@@ -874,9 +892,9 @@ the Jito vote account `J1to1yufRnoWn81KYg1XkTWzmKjnYSnmE2VY8DGUJ9Qv`.
 Because Jito bundles reject transactions containing vote accounts, routes that
 include BisonFi cannot be submitted through Jito bundles.
 
-Only the pool's canonical mint A -> mint B direction is supported. Supply
-`BisonFiAccounts` only when the desired route consumes mint A and produces mint B;
-Prism does not scout or execute the reverse mint B -> mint A edge.
+Prism scouts and executes both directions (mint A -> mint B and mint B -> mint A),
+as a direct or a bridge pool. The slice keeps vault A then vault B for either
+direction. A BisonFi pool with a Token-2022 mint is left out.
 
 ### Tessera
 
@@ -895,8 +913,7 @@ Prism does not scout or execute the reverse mint B -> mint A edge.
 
 Tessera uses the public opcode `0x10` path with 14 CPI accounts. The SDK emits the
 10-account Prism slice, automatically appending readonly BAT and tick state.
-This layout requires the Prism Tessera V2 migration; update the deployed Prism
-program before switching senders to this SDK. BAT, tick, and global state affect
+BAT, tick, and global state affect
 profile selection and fees. The instructions sysvar is quote-critical because
 Tessera scans top-level instruction program ids to determine whether its pool fee is waived. The
 alternate router-profile opcode `0x11` is intentionally not part of Prism's adapter contract.
@@ -909,7 +926,11 @@ These are Prism `Custom(u32)` errors callers commonly see after simulating or se
 
 Instruction, account, and pool layout errors:
 
+- `Custom(1001)` / `0x3e9` / `InvalidFlags`: a reserved flag bit (4 to 7) is set.
+- `Custom(1005)` / `0x3ed` / `MarketTokenProgramVariantMismatch`: a market ID selects the SPL Token or Token-2022 variant that does not match the pool's mints. The SDK's automatic variant selection avoids it when the supplied token programs are correct.
+- `Custom(1006)` / `0x3ee` / `TooManyDlmmPools`: more than 8 Meteora DLMM pools in one instruction.
 - `Custom(1008)` / `0x3f0` / `InvalidExtraFeeBps`: the enabled extra fee rate is outside `1..=8999`.
+- `Custom(1009)` / `0x3f1` / `InvalidOrderedRoute`: an ordered route is not 2 to 5 distinct pools forming a connected cycle from `base` back to `base` without a repeated intermediate mint.
 
 - `Custom(2000)` / `0x7d0` / `NotEnoughAccounts`: the account list is shorter than the declared market layouts require.
 - `Custom(2012)` / `0x7dc` / `UnsupportedBaseMint`: the submitted base mint is not WSOL, USDC, USDT, or USD1.
@@ -922,9 +943,11 @@ Instruction, account, and pool layout errors:
 - `Custom(3001)` / `0xbb9` / `PoolDataSize`: a pool account is too short for the expected layout, or the supplied account is stale/wrong for that market.
 - `Custom(3003)` / `0xbbb` / `PoolMintMismatch`: a pool's endpoint mints do not match the submitted base mint and route mint set.
 - `Custom(3005)` / `0xbbd` / `BinArrayOutOfRange`: a Meteora DLMM walk exhausted the supplied bin arrays.
-- `Custom(3007)` / `0xbbf` / `BinArrayOrderInvalid`: Meteora DLMM bin arrays were supplied in the wrong order.
 - `Custom(3008)` / `0xbc0` / `TickArrayWindowStale`: a CLMM tick-array window is stale for the pool's current tick.
 - `Custom(3009)` / `0xbc1` / `TickArrayDirectionDead`: a CLMM pool has no initialized tick arrays on one side, so that direction cannot be executed.
+- `Custom(3010)` to `Custom(3013)` / `0xbc2` to `0xbc5`: an unsupported Token-2022 mint or extension, a transfer hook, an unsupported pool configuration, or an active transfer fee on a market that does not price it.
+
+In an unordered menu, 3002, 3006 and 3008 to 3013 do not fail the instruction: Prism leaves the pool out and logs `skip pool` (see [Pools Prism Leaves Out](#pools-prism-leaves-out)). They fail an ordered route.
 
 Arb outcome and execution errors:
 
@@ -932,6 +955,7 @@ Arb outcome and execution errors:
 - `Custom(5004)` / `0x138c` / `Unprofitable`: the strict post-swap actual-profit gate failed after execution checks.
 - `Custom(5005)` / `0x138d` / `SwapCpiFailed`: a downstream DEX CPI failed; inspect the transaction logs for the DEX-level cause.
 - `Custom(5006)` / `0x138e` / `FeeShortfall`: the signer's base ATA cannot cover the required principal and fee transfers after the swaps.
+- `Custom(5007)` / `0x138f` / `OutsideGsrScope`: an internal guard for a route Prism cannot size. Unsupported cases are left out or read as no profit before it, so this should not occur; report it with the transaction.
 
 ## Build Errors
 
@@ -969,4 +993,4 @@ Both token programs are checked. Callers resolve oracle accounts matching the
 pool's feed IDs and ensure they are updated; the SDK does not fetch pool/oracle
 state. Prism validates the oracle identity and freshness on chain. Existing
 `ByrealClmm` selection continues emitting legacy 13/14 and cannot represent
-dynamic-fee pools. Market 29 requires the Prism deployment supporting this layout.
+dynamic-fee pools.

@@ -43,8 +43,9 @@ pub struct MeteoraDammV2Accounts {
     pub token_b_mint: Pubkey,
     pub token_a_program: Pubkey,
     pub token_b_program: Pubkey,
-    /// Slot 10. Use `Some(SYSVAR_INSTRUCTIONS)` for rate-limiter pools. When
-    /// `None`, the SDK emits the documented non-rate-limiter program sentinel.
+    /// Slot 10. Use `Some(Sysvar1nstructions1111111111111111111111111)` (the
+    /// instructions sysvar) for rate-limiter pools. When `None`, the SDK emits
+    /// the documented non-rate-limiter program sentinel.
     pub instructions_sysvar_or_program_sentinel: Option<Pubkey>,
 }
 

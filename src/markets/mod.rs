@@ -537,6 +537,17 @@ fn push_ro(out: &mut Vec<AccountMeta>, key: Pubkey) {
     out.push(AccountMeta::new_readonly(key, false));
 }
 
+/// The current tick-array slot. The DEX program id placeholder is emitted
+/// read-only: Prism leaves it out of the swap CPI, and a writable program id
+/// would write-lock the DEX program and conflict with every other swap on it.
+fn push_tick_array_cur(out: &mut Vec<AccountMeta>, tick_array_cur: Pubkey, program: Pubkey) {
+    if tick_array_cur == program {
+        push_ro(out, tick_array_cur);
+    } else {
+        push_w(out, tick_array_cur);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn append_clmm_base(
     out: &mut Vec<AccountMeta>,
@@ -560,7 +571,7 @@ fn append_clmm_base(
     push_ro(out, program);
     push_w(out, tick_array_bitmap_ext);
     push_w(out, tick_array_prev);
-    push_w(out, tick_array_cur);
+    push_tick_array_cur(out, tick_array_cur, program);
     push_w(out, tick_array_next);
 }
 
@@ -593,6 +604,6 @@ fn append_clmm_t22_base(
     push_ro(out, program);
     push_w(out, tick_array_bitmap_ext);
     push_w(out, tick_array_prev);
-    push_w(out, tick_array_cur);
+    push_tick_array_cur(out, tick_array_cur, program);
     push_w(out, tick_array_next);
 }
