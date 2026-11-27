@@ -107,6 +107,9 @@ pub enum MeteoraDlmmProSkip {
     UnknownCollectFeeMode,
     /// A base fee mode Prism does not know.
     UnknownBaseFeeMode,
+    /// The pool bitmap marks no tick array: Prism reads the pool but cannot
+    /// trade it in either direction.
+    NoLiquidity,
 }
 
 impl MeteoraDlmmProSkip {
@@ -119,6 +122,7 @@ impl MeteoraDlmmProSkip {
             Self::ZeroTickSpacing => "tick spacing is zero",
             Self::UnknownCollectFeeMode => "unknown collect fee mode",
             Self::UnknownBaseFeeMode => "unknown base fee mode",
+            Self::NoLiquidity => "no tick array holds liquidity",
         }
     }
 }
@@ -180,7 +184,9 @@ impl MeteoraDlmmProPool {
     }
 
     /// The reason Prism leaves this pool out, or `None` when the pool account
-    /// shows none. Prism checks these in the same order.
+    /// shows none. Prism checks these in the same order. The last one,
+    /// [`MeteoraDlmmProSkip::NoLiquidity`], is not a Prism skip: Prism reads
+    /// such a pool and trades nothing on it, so its slot is wasted.
     ///
     /// Not visible here, and still left out by Prism: a Token-2022 mint with
     /// an active transfer fee or hook, `NonTransferable`, or a paused mint
@@ -201,6 +207,8 @@ impl MeteoraDlmmProPool {
             Some(MeteoraDlmmProSkip::LiquidityTooLarge)
         } else if self.base_fee_mode > MAX_BASE_FEE_MODE {
             Some(MeteoraDlmmProSkip::UnknownBaseFeeMode)
+        } else if self.tick_array_bitmap.iter().all(|limb| *limb == 0) {
+            Some(MeteoraDlmmProSkip::NoLiquidity)
         } else {
             None
         }
@@ -303,8 +311,8 @@ impl MeteoraDlmmProPool {
     /// [`Self::tick_array_indexes`].
     ///
     /// Returns [`BuildError::UnsupportedPoolState`] for a pool Prism leaves
-    /// out ([`Self::skip_reason`]), so the caller does not spend 14 accounts
-    /// on a slot Prism will skip.
+    /// out or cannot trade ([`Self::skip_reason`]), so the caller does not
+    /// spend 14 accounts on a dead slot.
     pub fn accounts(&self, pool: Pubkey) -> Result<MeteoraDlmmProAccounts, BuildError> {
         if let Some(reason) = self.skip_reason() {
             return Err(BuildError::UnsupportedPoolState {

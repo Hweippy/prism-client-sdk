@@ -717,13 +717,13 @@ Prism reads only marked arrays. It trades a direction only when the first marked
 
 Both directions are live whenever the pool has liquidity on both sides. An unmarked current array is never submitted: Prism leaves it out of the swap, and the account may not exist. Slots with no array take the program id. The order is the current array if selected, then the lower arrays from the nearest, then the upper arrays from the nearest; Prism accepts any order.
 
-`first_tick_array_index(swap_for_y)` returns a direction's first marked array (`swap_for_y = true` sells token X, toward lower indexes), or `None` when the pool has no liquidity that way. A pool with an empty bitmap builds a slot with three placeholders that Prism cannot trade; check it before spending 14 accounts.
+`first_tick_array_index(swap_for_y)` returns a direction's first marked array (`swap_for_y = true` sells token X, toward lower indexes), or `None` when the pool has no liquidity that way. A pool with liquidity on one side only builds a slot that trades one way. A pool with an empty bitmap is refused.
 
 The choice is a snapshot of the pool account. When the price moves out of the submitted arrays, decode the pool again and rebuild.
 
 #### Pools the SDK refuses
 
-`accounts` returns `BuildError::UnsupportedPoolState` for a pool Prism leaves out, as far as the pool account shows it. `skip_reason` returns the same answer as a `MeteoraDlmmProSkip` value:
+`accounts` returns `BuildError::UnsupportedPoolState` for a pool Prism leaves out or cannot trade, as far as the pool account shows it. `skip_reason` returns the same answer as a `MeteoraDlmmProSkip` value:
 
 | `MeteoraDlmmProSkip` | Pool state |
 | --- | --- |
@@ -732,6 +732,7 @@ The choice is a snapshot of the pool account. When the price moves out of the su
 | `BitmapExtensionBelowSpacing7` | An initialized bitmap extension at a tick spacing under 7, where tick arrays can sit past the pool bitmap. At a spacing of 7 or more the pool trades and the extension account is passed. |
 | `LiquidityTooLarge` | Range liquidity of 2^64 or more. |
 | `ZeroTickSpacing`, `UnknownCollectFeeMode`, `UnknownBaseFeeMode` | Malformed or unknown configuration. |
+| `NoLiquidity` | The pool bitmap marks no tick array. Prism does not skip such a pool, but it cannot trade it in either direction, so the slot would be wasted. Most DLMM Pro pools on mainnet are in this state. |
 
 All five base fee modes (fixed, the two time schedulers, the two market-cap schedulers) and both collect fee modes are supported.
 
@@ -1060,7 +1061,7 @@ Arb outcome and execution errors:
 | `UnsupportedMarketTokenProgram { market, token_program }` | A unified market struct contains a token program other than SPL Token or Token-2022. | Supply the actual owner program of each endpoint mint. |
 | `UnsupportedMarketTokenProgramPair { market, token_program_a, token_program_b }` | The individual programs are recognized, but that market does not support the orientation. | Currently this guards AlphaQ, which supports SPL/SPL and Token-2022-left/SPL-right only. |
 | `InvalidPoolData { market }` | `MeteoraDlmmProPool::decode` received data that is too short or does not start with the pool discriminator. | Pass the data of an account owned by the DLMM Pro program. |
-| `UnsupportedPoolState { market, reason }` | `MeteoraDlmmProPool::accounts` was called on a pool Prism leaves out. | Drop the pool from the menu. See [Pools the SDK refuses](#pools-the-sdk-refuses). |
+| `UnsupportedPoolState { market, reason }` | `MeteoraDlmmProPool::accounts` was called on a pool Prism leaves out or cannot trade. | Drop the pool from the menu. See [Pools the SDK refuses](#pools-the-sdk-refuses). |
 | `AddressDerivationFailed { market }` | No program address exists for the seeds. | Not expected for a real pool address. |
 | `InvalidExtraFeeBps` | An enabled extra fee is outside `1..=8999`. | Use `extra_fee: None` to disable it. |
 | `InvalidExtraFeeAccount` | The extra recipient aliases the signer base account or Prism settlement destination. | Supply a distinct base-mint token account. |

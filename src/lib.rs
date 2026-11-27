@@ -160,7 +160,7 @@ pub enum BuildError {
     },
     #[error("invalid {market} pool account data")]
     InvalidPoolData { market: &'static str },
-    #[error("{market} pool is left out by Prism: {reason}")]
+    #[error("{market} pool is not tradable through Prism: {reason}")]
     UnsupportedPoolState {
         market: &'static str,
         reason: &'static str,
