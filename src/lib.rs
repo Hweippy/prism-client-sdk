@@ -5,6 +5,9 @@
 //! anything to Solana. Callers provide pool-specific account pubkeys through
 //! typed market structs, and the SDK serializes those structs into Prism's
 //! documented account order.
+//!
+//! One market derives its slice from pool data the caller fetched: see
+//! [`markets::meteora_dlmm_pro`].
 
 mod constants;
 
@@ -155,6 +158,15 @@ pub enum BuildError {
         token_program_a: Pubkey,
         token_program_b: Pubkey,
     },
+    #[error("invalid {market} pool account data")]
+    InvalidPoolData { market: &'static str },
+    #[error("{market} pool is left out by Prism: {reason}")]
+    UnsupportedPoolState {
+        market: &'static str,
+        reason: &'static str,
+    },
+    #[error("no program address for a {market} account")]
+    AddressDerivationFailed { market: &'static str },
     #[error("extra fee must be between 1 and 8999 bps")]
     InvalidExtraFeeBps,
     #[error("extra fee token account aliases a settlement account")]

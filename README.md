@@ -16,7 +16,7 @@ let ix = build_find_arb_instruction(params)?;
 
 <img width="600" height="150" alt="image" src="https://github.com/user-attachments/assets/be89d44a-f0c2-4b20-9573-dfe07a691a23" />
 
-This crate is intentionally narrow. Callers must provide every account pubkey from their own indexer, parser, cache, or configuration. The SDK does not fetch accounts, discover pools, create ATAs, infer markets, send transactions, choose lookup tables, manage compute budget, or validate account-lock limits.
+This crate is intentionally narrow. Callers must provide every account pubkey from their own indexer, parser, cache, or configuration. The SDK does not fetch accounts, discover pools, create ATAs, infer markets, send transactions, choose lookup tables, manage compute budget, or validate account-lock limits. One market is the exception on parsing: for [Meteora DLMM Pro](#meteora-dlmm-pro-market-31) the SDK decodes the pool account bytes the caller fetched and derives the whole slice from them, tick arrays included.
 
 ## Contents
 
@@ -45,6 +45,7 @@ This crate is intentionally narrow. Callers must provide every account pubkey fr
 | [Meteora DLMM](#meteora-dlmm) | [`LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo`](https://solscan.io/account/LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo) |
 | [Meteora DAMM V2](#meteora-damm-v2) | [`cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG`](https://solscan.io/account/cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG) |
 | [Meteora Pools](#meteora-pools) | [`Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB`](https://solscan.io/account/Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB) |
+| [Meteora DLMM Pro](#meteora-dlmm-pro-market-31) | [`dPro1D5wiqnGMH8vMDG23jh35btTHoWdyqXjqkqxe8n`](https://solscan.io/account/dPro1D5wiqnGMH8vMDG23jh35btTHoWdyqXjqkqxe8n) |
 | Pumpfun AMM ([v1](#pumpfun-amm), [v2](#pumpfun-amm-v2)) | [`pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA`](https://solscan.io/account/pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA) |
 | [PancakeSwap](#clmm-base) | [`HpNfyc2Saw7RKkQd8nEL4khUcuPhQ7WwY1B2qjx8jxFq`](https://solscan.io/account/HpNfyc2Saw7RKkQd8nEL4khUcuPhQ7WwY1B2qjx8jxFq) |
 | [Byreal](#clmm-base) | [`REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2`](https://solscan.io/account/REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2) |
@@ -73,13 +74,14 @@ In an unordered menu, Prism leaves out a pool it cannot trade or price exactly a
 
 - a paused pool, a Meteora Pools stable (depeg) pool, a Raydium v4 pool that cannot swap, a pool configuration the adapter does not support, and a HumidiFi pool version newer than Prism knows;
 - a CLMM or Whirlpool pool with no initialized tick array in the swap direction, or a stale tick-array window;
+- a Meteora DLMM Pro pool with swaps disabled, with an extension other than liquidity mining (such as activation access), with an initialized bitmap extension at a tick spacing under 7, or with range liquidity of 2^64 or more. `MeteoraDlmmProPool::accounts` refuses these before building;
 - a Token-2022 mint with an active transfer hook, `NonTransferable`, a paused mint, or an unsupported extension;
 - a Token-2022 mint with an active transfer fee, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Raydium CLMM Token-2022, Orca Whirlpool Token-2022, Manifest, and Pumpfun AMM v2 on its quote mint, where Prism prices the fee. A pool on another market that touches a fee mint is left out too;
 - a Pumpfun AMM market 7 pool without cashback (use market 30), or a market 7 pool quoted in another mint than WSOL without its cashback account;
 - a HumidiFi pool when the same instruction also names Tessera or BisonFi, since HumidiFi then prices the swap differently;
 - a BisonFi pool with a Token-2022 mint.
 
-On routes of 3 to 5 hops, Prism also leaves out these bridge or middle legs: a pool between two Token-2022 mints, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Raydium CLMM, Orca Whirlpool, Manifest and Pumpfun AMM v2; a HumidiFi or Byreal dynamic-fee bridge with a Token-2022 mint; and a Pumpfun AMM market 7 pool anywhere but the first or last leg.
+On routes of 3 to 5 hops, Prism also leaves out these bridge or middle legs: a pool between two Token-2022 mints, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Meteora DLMM Pro, Raydium CLMM, Orca Whirlpool, Manifest and Pumpfun AMM v2; a HumidiFi or Byreal dynamic-fee bridge with a Token-2022 mint; and a Pumpfun AMM market 7 pool anywhere but the first or last leg.
 
 ## Arguments and Defaults
 
@@ -422,9 +424,10 @@ user ATA                 writable
 28 GoonfiV2T22
 29 ByrealDynamic
 30 PumpfunAmmV2
+31 MeteoraDlmmPro
 ```
 
-These are wire IDs emitted by this SDK. Legacy DLMM wire ID 4 is intentionally not exposed: `MeteoraDlmm` always emits wire ID 9 and the 16-account `swap2` layout, including for SPL/SPL pools. The deprecated `MarketAccounts::MeteoraDlmmT22` and `MarketId::MeteoraDlmmT22` names remain source aliases for the same wire ID 9 and layout; they do not emit ID 4.
+These are wire IDs emitted by this SDK. IDs 4 and 27 are not supported: `MarketId::try_from` returns `UnsupportedMarketId` for both. Legacy DLMM wire ID 4 is intentionally not exposed: `MeteoraDlmm` always emits wire ID 9 and the 16-account `swap2` layout, including for SPL/SPL pools. The deprecated `MarketAccounts::MeteoraDlmmT22` and `MarketId::MeteoraDlmmT22` names remain source aliases for the same wire ID 9 and layout; they do not emit ID 4.
 
 ## Market Accounts
 
@@ -468,13 +471,21 @@ PumpfunAmmAccounts.user_volume_accumulator_wsol_ata
 PumpfunAmmAccounts.pool_v2
   Some(account) for creator-feature pools.
   None emits the Pumpfun AMM program id placeholder.
+
+MeteoraDlmmProAccounts.tick_array_bitmap_extension
+  Some(PDA ["bitmap", pool]) when the pool has an initialized bitmap extension.
+  None emits the DLMM Pro program id placeholder, read-only.
+
+MeteoraDlmmProAccounts.tick_arrays
+  Three slots. Some(tick array of the pool) or None for an empty slot.
+  None emits the DLMM Pro program id placeholder, read-only.
 ```
 
 CLMM current tick-array placeholder:
 
 `RaydiumClmm`, `Pancakeswap`, and `ByrealClmm` also accept the family's DEX program id in `tick_array_cur`. The SDK emits that placeholder read-only (`W*` in the slices below): Prism leaves it out of the swap, and a writable program id would write-lock the DEX program. Use this only after checking that the mathematical current tick-array PDA does not exist, or when another supplied tick-array slot intentionally carries the first valid tick array for the swap direction. `tick_array_prev` and `tick_array_next` must not be program-id placeholders; any slot Prism may use as the first CPI tick array must be a loadable tick-array account.
 
-All other fields are required. The SDK does not invent dynamic pool accounts, derive user ATAs, discover token programs, choose tick arrays, check tick-array existence, or fetch state. It only selects a wire layout from the token programs the caller supplied.
+All other fields are required. The SDK does not invent dynamic pool accounts, derive user ATAs, discover token programs, choose tick arrays, check tick-array existence, or fetch state. It only selects a wire layout from the token programs the caller supplied. Meteora DLMM Pro is the exception: `MeteoraDlmmProPool` derives the pool's accounts and chooses its tick arrays from the pool account data the caller passes in.
 
 ## Emitted Pool Slices
 
@@ -653,6 +664,78 @@ the accounts for Swap2 on-chain.
 12     SPL Token program                  SDK constant
 13     Meteora Pools program              SDK constant
 ```
+
+### Meteora DLMM Pro (market 31)
+
+Use `MarketAccounts::MeteoraDlmmPro(markets::meteora_dlmm_pro::MeteoraDlmmProAccounts { ... })` for market **31** and its **14-account** layout. Despite its name, DLMM Pro is a concentrated-liquidity pool (sqrt price, ticks, sparse tick arrays of 128 tick slots, a 1,024-bit tick-array bitmap inside the pool account) with limit orders on ticks. It is not a bin pool: nothing of the Meteora DLMM bin-array layout applies. Prism trades market 31 since its mainnet deploy at slot 474,706,925; an older Prism build rejects the ID with `Custom(1004)`.
+
+```text
+0  W   pool                               caller
+1  W   reserve_x                          caller; pool data offset 72
+2  W   reserve_y                          caller; pool data offset 104
+3      token_x_mint                       caller; pool data offset 8
+4      token_y_mint                       caller; pool data offset 40
+5  W   oracle                             caller; PDA ["oracle", pool]
+6  W*  tick_array_bitmap_extension        caller; PDA ["bitmap", pool], or the DLMM Pro program id read-only
+7      pool authority                     SDK constant
+8      event authority                    SDK constant
+9      SPL Memo program                   SDK constant
+10     DLMM Pro program                   SDK constant
+11 W*  tick_array_0                       caller; a tick array of the pool, or the DLMM Pro program id read-only
+12 W*  tick_array_1                       caller; same
+13 W*  tick_array_2                       caller; same
+```
+
+The slice carries no token program and no user account. Prism takes them from the instruction prefix, so the `MintAccount` of each pool mint in `base` or `route_mints` must name the mint's owner program (SPL Token or Token-2022). The wire ID is 31 for every combination.
+
+#### Building the slice from the pool account
+
+The whole slice follows from the pool account, so the SDK decodes it. Fetch the pool account (owner `dPro1D5wiqnGMH8vMDG23jh35btTHoWdyqXjqkqxe8n`, 648 bytes, or 1,000 with liquidity mining), then:
+
+```rust
+use prism_client_sdk::markets::{meteora_dlmm_pro::MeteoraDlmmProPool, MarketAccounts};
+
+let pool_state = MeteoraDlmmProPool::decode(&pool_account_data)?;
+let accounts = pool_state.accounts(pool_address)?;
+let slot = MarketAccounts::MeteoraDlmmPro(accounts);
+```
+
+`decode` reads the mints, reserves, `tick_current`, `tick_spacing`, range liquidity, sqrt price, status, fee modes, extension bits, the bitmap-extension flag and the tick-array bitmap. It returns `BuildError::InvalidPoolData` for data that is too short or carries another discriminator. It does not check the account owner.
+
+`accounts` derives the oracle, the bitmap extension when `bitmap_extension_initialized` is set, and the tick arrays. It needs no other account: the tick arrays are addresses derived from the bitmap, so the caller does not have to fetch them. The PDA helpers are public too: `oracle_address`, `tick_array_bitmap_extension_address`, `tick_array_address` (`["tick_array", pool, index as i32 LE]`) and `reserve_address` (`["reserve", mint, pool]`).
+
+#### Tick arrays
+
+The array holding the current tick has index `floor(floor(tick_current / tick_spacing) / 128)`. The pool bitmap (pool data offset 408, bit `index + 512`, indexes -512 to 511) marks the arrays that hold liquidity or orders.
+
+Prism reads only marked arrays. It trades a direction only when the first marked array that way, counted from the current array inclusive, is among the three slots; otherwise that direction is dead. Its walk then continues through the next marked arrays and ends at the first one that was not submitted, so the submitted arrays cap the size of the leg.
+
+`MeteoraDlmmProPool::tick_array_indexes` picks the three slots accordingly:
+
+1. the first marked array of each direction. When the current array is marked it is the first array of both, and takes one slot;
+2. then the next marked arrays outward, one per side, lower side first. A side with no marked array left gives its slot to the other side.
+
+Both directions are live whenever the pool has liquidity on both sides. An unmarked current array is never submitted: Prism leaves it out of the swap, and the account may not exist. Slots with no array take the program id. The order is the current array if selected, then the lower arrays from the nearest, then the upper arrays from the nearest; Prism accepts any order.
+
+`first_tick_array_index(swap_for_y)` returns a direction's first marked array (`swap_for_y = true` sells token X, toward lower indexes), or `None` when the pool has no liquidity that way. A pool with an empty bitmap builds a slot with three placeholders that Prism cannot trade; check it before spending 14 accounts.
+
+The choice is a snapshot of the pool account. When the price moves out of the submitted arrays, decode the pool again and rebuild.
+
+#### Pools the SDK refuses
+
+`accounts` returns `BuildError::UnsupportedPoolState` for a pool Prism leaves out, as far as the pool account shows it. `skip_reason` returns the same answer as a `MeteoraDlmmProSkip` value:
+
+| `MeteoraDlmmProSkip` | Pool state |
+| --- | --- |
+| `SwapsDisabled` | `pool_status` bit 0 is set. |
+| `UnsupportedExtension` | An extension bit other than liquidity mining, such as activation access. |
+| `BitmapExtensionBelowSpacing7` | An initialized bitmap extension at a tick spacing under 7, where tick arrays can sit past the pool bitmap. At a spacing of 7 or more the pool trades and the extension account is passed. |
+| `LiquidityTooLarge` | Range liquidity of 2^64 or more. |
+| `ZeroTickSpacing`, `UnknownCollectFeeMode`, `UnknownBaseFeeMode` | Malformed or unknown configuration. |
+
+All five base fee modes (fixed, the two time schedulers, the two market-cap schedulers) and both collect fee modes are supported.
+
+Not visible in the pool account, so not checked by the SDK: Prism also leaves out a pool whose Token-2022 mint has an active transfer fee, a transfer hook, `NonTransferable`, or a paused state. Read the mint accounts for those.
 
 ### Pumpfun AMM
 
@@ -927,6 +1010,7 @@ These are Prism `Custom(u32)` errors callers commonly see after simulating or se
 Instruction, account, and pool layout errors:
 
 - `Custom(1001)` / `0x3e9` / `InvalidFlags`: a reserved flag bit (4 to 7) is set.
+- `Custom(1004)` / `0x3ec` / `InvalidMarketId`: a market ID the deployed Prism does not know.
 - `Custom(1005)` / `0x3ed` / `MarketTokenProgramVariantMismatch`: a market ID selects the SPL Token or Token-2022 variant that does not match the pool's mints. The SDK's automatic variant selection avoids it when the supplied token programs are correct.
 - `Custom(1006)` / `0x3ee` / `TooManyDlmmPools`: more than 8 Meteora DLMM pools in one instruction.
 - `Custom(1008)` / `0x3f0` / `InvalidExtraFeeBps`: the enabled extra fee rate is outside `1..=8999`.
@@ -975,10 +1059,13 @@ Arb outcome and execution errors:
 | `UnsupportedMarketId(byte)` | `markets::MarketId::try_from(byte)` received a byte outside the SDK's supported market id range. | This does not occur when building with typed `MarketAccounts` variants, because the variant supplies the market id. |
 | `UnsupportedMarketTokenProgram { market, token_program }` | A unified market struct contains a token program other than SPL Token or Token-2022. | Supply the actual owner program of each endpoint mint. |
 | `UnsupportedMarketTokenProgramPair { market, token_program_a, token_program_b }` | The individual programs are recognized, but that market does not support the orientation. | Currently this guards AlphaQ, which supports SPL/SPL and Token-2022-left/SPL-right only. |
+| `InvalidPoolData { market }` | `MeteoraDlmmProPool::decode` received data that is too short or does not start with the pool discriminator. | Pass the data of an account owned by the DLMM Pro program. |
+| `UnsupportedPoolState { market, reason }` | `MeteoraDlmmProPool::accounts` was called on a pool Prism leaves out. | Drop the pool from the menu. See [Pools the SDK refuses](#pools-the-sdk-refuses). |
+| `AddressDerivationFailed { market }` | No program address exists for the seeds. | Not expected for a real pool address. |
 | `InvalidExtraFeeBps` | An enabled extra fee is outside `1..=8999`. | Use `extra_fee: None` to disable it. |
 | `InvalidExtraFeeAccount` | The extra recipient aliases the signer base account or Prism settlement destination. | Supply a distinct base-mint token account. |
 
-The SDK does not validate account existence, token account ownership, pool state, pool endpoint mints, route profitability, lookup table fit, compute budget, or transaction account-lock count. Those checks belong to the caller's indexer, simulator, transaction builder, or Prism itself.
+The SDK does not validate account existence, token account ownership, pool state (except for Meteora DLMM Pro pools built from their account data), pool endpoint mints, route profitability, lookup table fit, compute budget, or transaction account-lock count. Those checks belong to the caller's indexer, simulator, transaction builder, or Prism itself.
 
 ### Byreal dynamic fees
 
