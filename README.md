@@ -16,7 +16,7 @@ let ix = build_find_arb_instruction(params)?;
 
 <img width="600" height="150" alt="image" src="https://github.com/user-attachments/assets/be89d44a-f0c2-4b20-9573-dfe07a691a23" />
 
-This crate is intentionally narrow. Callers must provide every account pubkey from their own indexer, parser, cache, or configuration. The SDK does not fetch accounts, discover pools, create ATAs, infer markets, send transactions, choose lookup tables, manage compute budget, or validate account-lock limits. One market is the exception on parsing: for [Meteora DLMM Pro](#meteora-dlmm-pro-market-31) the SDK decodes the pool account bytes the caller fetched and derives the whole slice from them, tick arrays included.
+This crate is intentionally narrow. Callers must provide every account pubkey from their own indexer, parser, cache, or configuration. The SDK does not fetch accounts, discover pools, create ATAs, infer markets, send transactions, choose lookup tables, manage compute budget, or validate account-lock limits. Three markets are the exception: for [Meteora DLMM Pro](#meteora-dlmm-pro-market-31) the SDK decodes the pool account bytes the caller fetched and derives the whole slice from them, tick arrays included; for [Archer](#archer-market-33) it decodes the market, its maker registry and its books, and chooses the books; for [Hylo](#hylo-market-32) it derives the slice from the collateral mint.
 
 ## Contents
 
@@ -46,6 +46,8 @@ This crate is intentionally narrow. Callers must provide every account pubkey fr
 | [Meteora DAMM V2](#meteora-damm-v2) | [`cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG`](https://solscan.io/account/cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG) |
 | [Meteora Pools](#meteora-pools) | [`Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB`](https://solscan.io/account/Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB) |
 | [Meteora DLMM Pro](#meteora-dlmm-pro-market-31) | [`dPro1D5wiqnGMH8vMDG23jh35btTHoWdyqXjqkqxe8n`](https://solscan.io/account/dPro1D5wiqnGMH8vMDG23jh35btTHoWdyqXjqkqxe8n) |
+| [Hylo](#hylo-market-32) | [`HYEXCHtHkBagdStcJCp3xbbb9B7sdMdWXFNj6mdsG4hn`](https://solscan.io/account/HYEXCHtHkBagdStcJCp3xbbb9B7sdMdWXFNj6mdsG4hn) |
+| [Archer](#archer-market-33) | [`Archer8kgiavM61GyusMzaaS2ft5sALtNsD1HxkUPMhy`](https://solscan.io/account/Archer8kgiavM61GyusMzaaS2ft5sALtNsD1HxkUPMhy) |
 | Pumpfun AMM ([v1](#pumpfun-amm), [v2](#pumpfun-amm-v2)) | [`pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA`](https://solscan.io/account/pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA) |
 | [PancakeSwap](#clmm-base) | [`HpNfyc2Saw7RKkQd8nEL4khUcuPhQ7WwY1B2qjx8jxFq`](https://solscan.io/account/HpNfyc2Saw7RKkQd8nEL4khUcuPhQ7WwY1B2qjx8jxFq) |
 | [Byreal](#clmm-base) | [`REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2`](https://solscan.io/account/REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2) |
@@ -75,13 +77,15 @@ In an unordered menu, Prism leaves out a pool it cannot trade or price exactly a
 - a paused pool, a Meteora Pools stable (depeg) pool, a Raydium v4 pool that cannot swap, a pool configuration the adapter does not support, and a HumidiFi pool version newer than Prism knows;
 - a CLMM or Whirlpool pool with no initialized tick array in the swap direction, or a stale tick-array window;
 - a Meteora DLMM Pro pool with swaps disabled, with an extension other than liquidity mining (such as activation access), with an initialized bitmap extension at a tick spacing under 7, or with range liquidity of 2^64 or more. `MeteoraDlmmProPool::accounts` refuses these before building;
+- an Archer market that is paused, closed or frozen, that charges a positive maker fee or pays a maker rebate over its taker fee, or whose lot sizes break the program's lot-tick invariant. `ArcherMarket::accounts` refuses these before building;
+- a Hylo pair outside the six levercoin pairs Prism trades (`hylo::TRADED_PAIRS`), a hyUSD (stablecoin) slice, and a pair closed both ways (a pause, a stale oracle or harvest, Depeg, an exo mint past its market cap with its redeem closed);
 - a Token-2022 mint with an active transfer hook, `NonTransferable`, a paused mint, or an unsupported extension;
 - a Token-2022 mint with an active transfer fee, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Raydium CLMM Token-2022, Orca Whirlpool Token-2022, Manifest, and Pumpfun AMM v2 on its quote mint, where Prism prices the fee. A pool on another market that touches a fee mint is left out too;
 - a Pumpfun AMM market 7 pool without cashback (use market 30), or a market 7 pool quoted in another mint than WSOL without its cashback account;
 - a HumidiFi pool when the same instruction also names Tessera or BisonFi, since HumidiFi then prices the swap differently;
 - a BisonFi pool with a Token-2022 mint.
 
-On routes of 3 to 5 hops, Prism also leaves out these bridge or middle legs: a pool between two Token-2022 mints, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Meteora DLMM Pro, Raydium CLMM, Orca Whirlpool, Manifest and Pumpfun AMM v2; a HumidiFi or Byreal dynamic-fee bridge with a Token-2022 mint; and a Pumpfun AMM market 7 pool anywhere but the first or last leg.
+On routes of 3 to 5 hops, Prism also leaves out these bridge or middle legs: a pool between two Token-2022 mints, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Meteora DLMM Pro, Raydium CLMM, Orca Whirlpool, Manifest and Pumpfun AMM v2; a HumidiFi or Byreal dynamic-fee bridge with a Token-2022 mint; and a Pumpfun AMM market 7 pool anywhere but the first or last leg. No Hylo pair touches a Prism base mint, so a Hylo pool is only ever a middle leg of a 3- to 5-hop route; two Hylo legs on one levercoin read no trade. On Archer, a Token-2022 quote mint, or a Token-2022 base with more extension entries than the tokenized-stock mints carry (11), reads no trade.
 
 ## Arguments and Defaults
 
@@ -425,6 +429,8 @@ user ATA                 writable
 29 ByrealDynamic
 30 PumpfunAmmV2
 31 MeteoraDlmmPro
+32 Hylo
+33 Archer
 ```
 
 These are wire IDs emitted by this SDK. IDs 4 and 27 are not supported: `MarketId::try_from` returns `UnsupportedMarketId` for both. Legacy DLMM wire ID 4 is intentionally not exposed: `MeteoraDlmm` always emits wire ID 9 and the 16-account `swap2` layout, including for SPL/SPL pools. The deprecated `MarketAccounts::MeteoraDlmmT22` and `MarketId::MeteoraDlmmT22` names remain source aliases for the same wire ID 9 and layout; they do not emit ID 4.
@@ -479,13 +485,17 @@ MeteoraDlmmProAccounts.tick_array_bitmap_extension
 MeteoraDlmmProAccounts.tick_arrays
   Three slots. Some(tick array of the pool) or None for an empty slot.
   None emits the DLMM Pro program id placeholder, read-only.
+
+ArcherAccounts.maker_books
+  Four slots. Some(maker book of the market) or None for an empty slot.
+  None emits the Archer program id placeholder, read-only.
 ```
 
 CLMM current tick-array placeholder:
 
 `RaydiumClmm`, `Pancakeswap`, and `ByrealClmm` also accept the family's DEX program id in `tick_array_cur`. The SDK emits that placeholder read-only (`W*` in the slices below): Prism leaves it out of the swap, and a writable program id would write-lock the DEX program. Use this only after checking that the mathematical current tick-array PDA does not exist, or when another supplied tick-array slot intentionally carries the first valid tick array for the swap direction. `tick_array_prev` and `tick_array_next` must not be program-id placeholders; any slot Prism may use as the first CPI tick array must be a loadable tick-array account.
 
-All other fields are required. The SDK does not invent dynamic pool accounts, derive user ATAs, discover token programs, choose tick arrays, check tick-array existence, or fetch state. It only selects a wire layout from the token programs the caller supplied. Meteora DLMM Pro is the exception: `MeteoraDlmmProPool` derives the pool's accounts and chooses its tick arrays from the pool account data the caller passes in.
+All other fields are required. The SDK does not invent dynamic pool accounts, derive user ATAs, discover token programs, choose tick arrays, check tick-array existence, or fetch state. It only selects a wire layout from the token programs the caller supplied. Meteora DLMM Pro, Archer and Hylo are the exceptions: `MeteoraDlmmProPool` derives the pool's accounts and chooses its tick arrays from the pool account data the caller passes in, `select_maker_books` chooses an Archer slot's books from the book accounts the caller passes in, and `HyloAccounts` derives a Hylo slot from the collateral mint.
 
 ## Emitted Pool Slices
 
@@ -737,6 +747,92 @@ The choice is a snapshot of the pool account. When the price moves out of the su
 All five base fee modes (fixed, the two time schedulers, the two market-cap schedulers) and both collect fee modes are supported.
 
 Not visible in the pool account, so not checked by the SDK: Prism also leaves out a pool whose Token-2022 mint has an active transfer fee, a transfer hook, `NonTransferable`, or a paused state. Read the mint accounts for those.
+
+### Hylo (market 32)
+
+Use `MarketAccounts::Hylo(markets::hylo::HyloAccounts { ... })` for market **32** and its **13-account** layout: a levercoin pair of the Hylo exchange. Side A is the collateral, side B its levercoin; A to B mints the levercoin and B to A redeems it, both at an oracle price. Prism trades the six pairs of `hylo::TRADED_PAIRS`: the LST pairs jitoSOL and hyloSOL (levercoin xSOL, the SOL/USD feed) and the exo pairs cbBTC, ZEC, ONyc and HYPE (each its own levercoin and feed). Every mint of these pairs is an SPL Token mint. An older Prism build rejects the ID with `Custom(1004)`.
+
+```text
+0  W*  hylo                               SDK constant; PDA ["hylo"]; writable for an LST pair, read-only for an exo pair
+1      pair state                         derived; PDA ["lst_header", mint] or ["exo_pair", mint]
+2  W   collateral vault                   derived; ATA of the vault authority for the collateral mint
+3  W   fee vault                          derived; ATA of the fee authority for the collateral mint
+4      collateral mint                    caller
+5  W   levercoin mint                     derived; xSOL (LST), PDA ["exo_levercoin", collateral] (exo)
+6      Pyth price feed                    derived; SOL/USD (LST), the exo pair's own (offset 0x2c)
+7      vault authority                    derived; PDA ["vault_auth", mint] (LST) or ["exo_vault_auth", mint] (exo)
+8      fee authority                      derived; PDA ["fee_auth", mint]
+9      levercoin mint authority           derived; PDA ["mint_auth", levercoin mint]
+10     SPL Token                          SDK constant
+11     event authority                    SDK constant; PDA ["__event_authority"]
+12     Hylo exchange program              SDK constant
+```
+
+`derived` fields are struct fields that `HyloAccounts::lst` and `HyloAccounts::exo` fill in. Only an LST mint or redeem writes the `hylo` account, and no swap writes the pair state, so the SDK locks neither when the swap does not write it.
+
+```rust
+use prism_client_sdk::markets::{hylo::{HyloAccounts, HyloExoPair, JITOSOL_MINT}, MarketAccounts};
+
+let jitosol = MarketAccounts::Hylo(HyloAccounts::lst(JITOSOL_MINT)?);
+// An exo pair's feed is in the pair account (owner HYEXCHtHkBagdStcJCp3xbbb9B7sdMdWXFNj6mdsG4hn).
+let hype = MarketAccounts::Hylo(HyloExoPair::decode(&exo_pair_account_data)?.accounts()?);
+```
+
+`HyloAccounts::traded(mint, exo_feed)` returns `None` for a collateral Prism does not trade. No pair touches a Prism base mint: put both the collateral and the levercoin in `route_mints` and use the pair as a middle leg.
+
+### Archer (market 33)
+
+Use `MarketAccounts::Archer(markets::archer::ArcherAccounts { ... })` for market **33** and its **10-account** layout. Archer is an exchange of maker books: the market account holds the mints, vaults, lot sizes and fees but no liquidity; each maker owns a `MakerBook` of up to 16 bid and 16 ask levels, and a swap matches the books the slot names, by price, pro rata at one price. Side A is the base mint, side B the quote mint. The live markets are quoted in USDC, on SPL and Token-2022 (tokenized-stock) bases. An older Prism build rejects the ID with `Custom(1004)`.
+
+```text
+0  W   market                             caller; the MarketStateHeader (272 bytes)
+1  W   base_vault                         caller; market data offset 104
+2  W   quote_vault                        caller; market data offset 136
+3      base_mint                          caller; market data offset 40
+4      quote_mint                         caller; market data offset 72
+5      Archer program                     SDK constant
+6  W*  maker_book_0                       caller; a MakerBook of the market, or the Archer program id read-only
+7  W*  maker_book_1                       caller; same
+8  W*  maker_book_2                       caller; same
+9  W*  maker_book_3                       caller; same
+```
+
+The slice carries no token program and no user account. Prism takes them from the instruction prefix, so the `MintAccount` of each mint must name the mint's owner program. The wire ID is 33 for every combination.
+
+#### Choosing the books
+
+The market's `MakerRegistry` (PDA `["maker_registry", market]`, `maker_registry_address`) lists its seated books. A book is the PDA `["maker", market, maker]` (`maker_book_address`). Fetch the market, the registry, then the registry's books (all owned by `Archer8kgiavM61GyusMzaaS2ft5sALtNsD1HxkUPMhy`), and:
+
+```rust
+use prism_client_sdk::markets::{archer::*, MarketAccounts};
+
+let market = ArcherMarket::decode(&market_data)?;
+let registry = ArcherMakerRegistry::decode(&registry_data)?;
+// (address, data) of each registry book the caller fetched and found owned by Archer
+let books: Vec<(Pubkey, ArcherMakerBook)> = fetched_books
+    .iter()
+    .filter_map(|(address, data)| ArcherMakerBook::decode(data).ok().map(|book| (*address, book)))
+    .collect();
+let chosen = select_maker_books(&market_address, &books, current_slot);
+let slot = MarketAccounts::Archer(market.accounts(market_address, chosen)?);
+```
+
+`select_maker_books` keeps a book of this market that is active, has an active level, and is not expired for longer than `EXPIRY_GRACE_SLOTS` (150 slots, 30 s; a market-maker book expires within seconds and is requoted continuously). The touch is the best bid and ask over those books; a book is kept when its best bid or best ask is within `NEAR_TOUCH_BPS` (1%) of the touch on that side. The four slots go to the kept books by side, alternating bid and ask, nearest first, market-maker books first at one price. On the live markets this is the market-maker book (or two), plus the limit-order books that quote near it.
+
+Prism fails the whole instruction, not just the pool, when a book slot names an account that is not a 776-byte `MakerBook` of this market owned by Archer: a book of another market, a book of the older 712-byte layout (it does not decode), or a closed account. `select_maker_books` never returns the first two; refresh the choice regularly for the third. Prism also refuses the pool for a book with a fractional tick conversion or unsorted levels, which `select_maker_books` leaves out (`ArcherMakerBook::refused`). A book the swap skips (suspended, expired, quoted before the cluster's last restart, unable to fund its deferred quote rebalance) costs only its account.
+
+#### Markets the SDK refuses
+
+`accounts` returns `BuildError::UnsupportedPoolState` for a market Prism leaves out, as far as the market account shows it, or for a slot with no book. `skip_reason` returns the same answer as an `ArcherSkip` value:
+
+| `ArcherSkip` | Market state |
+| --- | --- |
+| `NotActive` | Paused, closed or frozen. |
+| `UnsupportedFees` | A positive maker fee, or a maker rebate over the taker fee. A rebate the taker fee covers trades. |
+| `UnsupportedParams` | A zero lot size, tick or unit, or a base lot at one tick that is not a whole number of quote lots. |
+| `NoBook` | `accounts` was given no book. |
+
+Not visible in the market account, so not checked by the SDK: Prism also leaves out a market whose Token-2022 mint has an active transfer fee, a transfer hook, `NonTransferable`, or a paused state, and reads no trade on a Token-2022 quote mint.
 
 ### Pumpfun AMM
 

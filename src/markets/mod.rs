@@ -7,12 +7,14 @@ use crate::{
 };
 
 pub mod alphaq;
+pub mod archer;
 pub mod bisonfi;
 pub mod byreal;
 pub mod fusion;
 pub mod futarchy;
 pub mod goonfi;
 pub mod humidifi;
+pub mod hylo;
 pub mod manifest;
 pub mod meteora;
 pub mod meteora_dlmm_pro;
@@ -36,6 +38,8 @@ pub enum MarketId {
     PumpfunAmm = 7,
     PumpfunAmmV2 = 30,
     MeteoraDlmmPro = 31,
+    Hylo = 32,
+    Archer = 33,
     Pancakeswap = 8,
     MeteoraDlmm = 9,
     RaydiumClmmT22 = 10,
@@ -83,6 +87,8 @@ impl MarketId {
             Self::PumpfunAmm => "PumpfunAmm",
             Self::PumpfunAmmV2 => "PumpfunAmmV2",
             Self::MeteoraDlmmPro => "MeteoraDlmmPro",
+            Self::Hylo => "Hylo",
+            Self::Archer => "Archer",
             Self::Pancakeswap => "Pancakeswap",
             Self::RaydiumClmmT22 => "RaydiumClmmT22",
             Self::PancakeswapT22 => "PancakeswapT22",
@@ -121,6 +127,8 @@ impl TryFrom<u8> for MarketId {
             7 => Ok(Self::PumpfunAmm),
             30 => Ok(Self::PumpfunAmmV2),
             31 => Ok(Self::MeteoraDlmmPro),
+            32 => Ok(Self::Hylo),
+            33 => Ok(Self::Archer),
             8 => Ok(Self::Pancakeswap),
             9 => Ok(Self::MeteoraDlmm),
             10 => Ok(Self::RaydiumClmmT22),
@@ -160,6 +168,8 @@ pub enum MarketAccounts {
     PumpfunAmm(pumpfun::PumpfunAmmAccounts),
     PumpfunAmmV2(pumpfun::PumpfunAmmV2Accounts),
     MeteoraDlmmPro(meteora_dlmm_pro::MeteoraDlmmProAccounts),
+    Hylo(hylo::HyloAccounts),
+    Archer(archer::ArcherAccounts),
     Pancakeswap(pancakeswap::PancakeswapAccounts),
     #[deprecated(
         note = "use MeteoraDlmm; this alias emits wire ID 9 and the Swap2 layout"
@@ -266,6 +276,10 @@ impl MarketAccounts {
             // The slice carries no token program: Prism reads both from the
             // instruction prefix.
             Self::MeteoraDlmmPro(_) => MarketId::MeteoraDlmmPro,
+            // Same as DLMM Pro: both token programs come from the prefix.
+            Self::Archer(_) => MarketId::Archer,
+            // Every levercoin pair is SPL Token; the slice carries the program.
+            Self::Hylo(_) => MarketId::Hylo,
             Self::Pancakeswap(accounts) => paired_market_id(
                 "Pancakeswap",
                 accounts.token_program_0,
@@ -356,6 +370,8 @@ impl MarketAccounts {
             Self::PumpfunAmm(accounts) => pumpfun::append_amm(out, accounts),
             Self::PumpfunAmmV2(accounts) => pumpfun::append_amm_v2(out, accounts),
             Self::MeteoraDlmmPro(accounts) => meteora_dlmm_pro::append(out, accounts),
+            Self::Archer(accounts) => archer::append(out, accounts),
+            Self::Hylo(accounts) => hylo::append(out, accounts),
             Self::Pancakeswap(accounts) => {
                 if market_id == MarketId::PancakeswapT22 {
                     pancakeswap::append_t22_auto(out, accounts);
@@ -430,6 +446,8 @@ fn account_count_for_market(market_id: MarketId) -> usize {
         MarketId::PumpfunAmm => 24,
         MarketId::PumpfunAmmV2 => 17,
         MarketId::MeteoraDlmmPro => 14,
+        MarketId::Hylo => 13,
+        MarketId::Archer => 10,
         MarketId::Pancakeswap => 11,
         MarketId::RaydiumClmmT22 => 15,
         MarketId::PancakeswapT22 => 15,

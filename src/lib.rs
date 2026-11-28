@@ -6,8 +6,9 @@
 //! typed market structs, and the SDK serializes those structs into Prism's
 //! documented account order.
 //!
-//! One market derives its slice from pool data the caller fetched: see
-//! [`markets::meteora_dlmm_pro`].
+//! Three markets derive their slice for the caller: from account data it
+//! fetched for [`markets::meteora_dlmm_pro`] and [`markets::archer`], and from
+//! the collateral mint for [`markets::hylo`].
 
 mod constants;
 
