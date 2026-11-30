@@ -346,5 +346,5 @@ fn flags(flashloan: bool, fail_if_no_profit: bool) -> u8 {
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests;

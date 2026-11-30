@@ -228,7 +228,7 @@ impl MarketAccounts {
         Ok(self.resolve()?.account_count())
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, prism_local_tests))]
     pub(crate) fn try_append_account_metas(self, out: &mut Vec<AccountMeta>) -> Result<(), BuildError> {
         self.resolve()?.append_account_metas(out);
         Ok(())

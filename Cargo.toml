@@ -11,3 +11,6 @@ thiserror = "1.0.63"
 
 [dev-dependencies]
 spl-token-interface = "=3.0.0"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(prism_local_tests)"] }
