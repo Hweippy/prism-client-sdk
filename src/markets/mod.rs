@@ -40,6 +40,7 @@ pub enum MarketId {
     MeteoraDlmmPro = 31,
     Hylo = 32,
     Archer = 33,
+    BisonFiDflow = 34,
     Pancakeswap = 8,
     MeteoraDlmm = 9,
     RaydiumClmmT22 = 10,
@@ -89,6 +90,7 @@ impl MarketId {
             Self::MeteoraDlmmPro => "MeteoraDlmmPro",
             Self::Hylo => "Hylo",
             Self::Archer => "Archer",
+            Self::BisonFiDflow => "BisonFiDflow",
             Self::Pancakeswap => "Pancakeswap",
             Self::RaydiumClmmT22 => "RaydiumClmmT22",
             Self::PancakeswapT22 => "PancakeswapT22",
@@ -129,6 +131,7 @@ impl TryFrom<u8> for MarketId {
             31 => Ok(Self::MeteoraDlmmPro),
             32 => Ok(Self::Hylo),
             33 => Ok(Self::Archer),
+            34 => Ok(Self::BisonFiDflow),
             8 => Ok(Self::Pancakeswap),
             9 => Ok(Self::MeteoraDlmm),
             10 => Ok(Self::RaydiumClmmT22),
@@ -170,6 +173,9 @@ pub enum MarketAccounts {
     MeteoraDlmmPro(meteora_dlmm_pro::MeteoraDlmmProAccounts),
     Hylo(hylo::HyloAccounts),
     Archer(archer::ArcherAccounts),
+    /// BisonFi through the DFlow aggregator (market 34): no vote account, so
+    /// a transaction with this leg can ride a Jito bundle.
+    BisonFiDflow(bisonfi::BisonFiDflowAccounts),
     Pancakeswap(pancakeswap::PancakeswapAccounts),
     #[deprecated(
         note = "use MeteoraDlmm; this alias emits wire ID 9 and the Swap2 layout"
@@ -278,6 +284,7 @@ impl MarketAccounts {
             Self::MeteoraDlmmPro(_) => MarketId::MeteoraDlmmPro,
             // Same as DLMM Pro: both token programs come from the prefix.
             Self::Archer(_) => MarketId::Archer,
+            Self::BisonFiDflow(_) => MarketId::BisonFiDflow,
             // Every levercoin pair is SPL Token; the slice carries the program.
             Self::Hylo(_) => MarketId::Hylo,
             Self::Pancakeswap(accounts) => paired_market_id(
@@ -371,6 +378,7 @@ impl MarketAccounts {
             Self::PumpfunAmmV2(accounts) => pumpfun::append_amm_v2(out, accounts),
             Self::MeteoraDlmmPro(accounts) => meteora_dlmm_pro::append(out, accounts),
             Self::Archer(accounts) => archer::append(out, accounts),
+            Self::BisonFiDflow(accounts) => bisonfi::append_dflow(out, accounts),
             Self::Hylo(accounts) => hylo::append(out, accounts),
             Self::Pancakeswap(accounts) => {
                 if market_id == MarketId::PancakeswapT22 {
@@ -448,6 +456,7 @@ fn account_count_for_market(market_id: MarketId) -> usize {
         MarketId::MeteoraDlmmPro => 14,
         MarketId::Hylo => 13,
         MarketId::Archer => 10,
+        MarketId::BisonFiDflow => 11,
         MarketId::Pancakeswap => 11,
         MarketId::RaydiumClmmT22 => 15,
         MarketId::PancakeswapT22 => 15,

@@ -58,7 +58,7 @@ This crate is intentionally narrow. Callers must provide every account pubkey fr
 | [SolFi v2](#solfi-v2) | [`SV2EYYJyRz2YhfXwXnhNAevDEui5Q6yrfyo13WtupPF`](https://solscan.io/account/SV2EYYJyRz2YhfXwXnhNAevDEui5Q6yrfyo13WtupPF) |
 | [Futarchy](#futarchy-spot) | [`FUTARELBfJfQ8RDGhg1wdhddq1odMAJUePHFuBYfUxKq`](https://solscan.io/account/FUTARELBfJfQ8RDGhg1wdhddq1odMAJUePHFuBYfUxKq) |
 | [Fusion](#fusion) | [`fUSioN9YKKSa3CUC2YUc4tPkHJ5Y6XW1yz8y6F7qWz9`](https://solscan.io/account/fUSioN9YKKSa3CUC2YUc4tPkHJ5Y6XW1yz8y6F7qWz9) |
-| [BisonFi](#bisonfi) | [`BiSoNHVpsVZW2F7rx2eQ59yQwKxzU5NvBcmKshCSUypi`](https://solscan.io/account/BiSoNHVpsVZW2F7rx2eQ59yQwKxzU5NvBcmKshCSUypi) |
+| BisonFi ([direct](#bisonfi), [through DFlow](#bisonfi-through-dflow-market-34)) | [`BiSoNHVpsVZW2F7rx2eQ59yQwKxzU5NvBcmKshCSUypi`](https://solscan.io/account/BiSoNHVpsVZW2F7rx2eQ59yQwKxzU5NvBcmKshCSUypi) |
 | [Tessera](#tessera) | [`TessVdML9pBGgG9yGks7o4HewRaXVAMuoVj4x83GLQH`](https://solscan.io/account/TessVdML9pBGgG9yGks7o4HewRaXVAMuoVj4x83GLQH) |
 | [ZeroFi](#zerofi) | [`ZERor4xhbUycZ6gb9ntrhqscUcZmAbQDjEAtCf4hbZY`](https://solscan.io/account/ZERor4xhbUycZ6gb9ntrhqscUcZmAbQDjEAtCf4hbZY) |
 
@@ -82,8 +82,8 @@ In an unordered menu, Prism leaves out a pool it cannot trade or price exactly a
 - a Token-2022 mint with an active transfer hook, `NonTransferable`, a paused mint, or an unsupported extension;
 - a Token-2022 mint with an active transfer fee, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Raydium CLMM Token-2022, Orca Whirlpool Token-2022, Manifest, and Pumpfun AMM v2 on its quote mint, where Prism prices the fee. A pool on another market that touches a fee mint is left out too;
 - a Pumpfun AMM market 7 pool without cashback (use market 30), or a market 7 pool quoted in another mint than WSOL without its cashback account;
-- a HumidiFi pool when the same instruction also names Tessera or BisonFi, since HumidiFi then prices the swap differently;
-- a BisonFi pool with a Token-2022 mint.
+- a HumidiFi pool when the same instruction also names Tessera or BisonFi (market 24 or 34), since HumidiFi then prices the swap differently;
+- a BisonFi pool with a Token-2022 mint, on either market.
 
 On routes of 3 to 5 hops, Prism also leaves out these bridge or middle legs: a pool between two Token-2022 mints, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Meteora DLMM Pro, Raydium CLMM, Orca Whirlpool, Manifest and Pumpfun AMM v2; a HumidiFi or Byreal dynamic-fee bridge with a Token-2022 mint; and a Pumpfun AMM market 7 pool anywhere but the first or last leg. No Hylo pair touches a Prism base mint, so a Hylo pool is only ever a middle leg of a 3- to 5-hop route; two Hylo legs on one levercoin read no trade. On Archer, a Token-2022 quote mint, or a Token-2022 base with more extension entries than the tokenized-stock mints carry (11), reads no trade.
 
@@ -431,6 +431,7 @@ user ATA                 writable
 31 MeteoraDlmmPro
 32 Hylo
 33 Archer
+34 BisonFiDflow
 ```
 
 These are wire IDs emitted by this SDK. IDs 4 and 27 are not supported: `MarketId::try_from` returns `UnsupportedMarketId` for both. Legacy DLMM wire ID 4 is intentionally not exposed: `MeteoraDlmm` always emits wire ID 9 and the 16-account `swap2` layout, including for SPL/SPL pools. The deprecated `MarketAccounts::MeteoraDlmmT22` and `MarketId::MeteoraDlmmT22` names remain source aliases for the same wire ID 9 and layout; they do not emit ID 4.
@@ -1070,11 +1071,50 @@ Automatically selected for `GoonfiV2` when either supplied endpoint token progra
 To comply with BisonFi's account enforcement, the SDK automatically includes
 the Jito vote account `J1to1yufRnoWn81KYg1XkTWzmKjnYSnmE2VY8DGUJ9Qv`.
 Because Jito bundles reject transactions containing vote accounts, routes that
-include BisonFi cannot be submitted through Jito bundles.
+include this slice cannot be submitted through Jito bundles. Use
+[market 34](#bisonfi-through-dflow-market-34) for the same pools in a bundle.
 
 Prism scouts and executes both directions (mint A -> mint B and mint B -> mint A),
 as a direct or a bridge pool. The slice keeps vault A then vault B for either
 direction. A BisonFi pool with a Token-2022 mint is left out.
+
+### BisonFi through DFlow (market 34)
+
+```text
+0   W   pool                               caller
+1   W   vault_a                            caller
+2   W   vault_b                            caller
+3       tick feed                          SDK constant (BISONFI_TICK_FEED)
+4       BisonFi program                    SDK constant
+5       DFlow program                      SDK constant (DFLOW)
+6       DFlow event authority              SDK constant (DFLOW_EVENT_AUTHORITY)
+7       instructions sysvar                SDK constant
+8       associated token program           SDK constant
+9       Token-2022 program                 SDK constant
+10      system program                     SDK constant
+```
+
+`MarketAccounts::BisonFiDflow(BisonFiDflowAccounts { pool, vault_a, vault_b })`
+takes the same three keys as `BisonFi`. Prism swaps through the DFlow
+aggregator ([`DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH`](https://solscan.io/account/DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH)),
+which calls BisonFi with its own event authority as BisonFi's caller signer.
+The slice names no vote account, so a route with this leg can go in a Jito
+bundle.
+
+What differs from market 24:
+
+- the price is BisonFi's for DFlow's caller: each pool's DFlow table caps the
+  inventory near the center and widens the far rungs, so a large swap fills
+  lower than on market 24; small swaps match. Prism quotes this exactly;
+- pools whose market tick mode refuses a direct caller (SOL/USDT today) trade
+  here and not on market 24;
+- the leg costs about 21,000 compute units more than market 24's (DFlow's own
+  work). Size the compute limit for it;
+- the instruction's signer must be writable, as DFlow requires. The fee payer
+  always is.
+
+Do not list one pool under both market 24 and market 34 in the same
+instruction; the second slot adds nothing.
 
 ### Tessera
 
