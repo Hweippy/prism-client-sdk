@@ -19,7 +19,8 @@ use solana_pubkey::Pubkey;
 use thiserror::Error;
 
 use crate::{
-    constants::{FLAG_FAIL_IF_NO_PROFIT, FLAG_FLASHLOAN, FLAG_ORDERED_ROUTE},
+    constants::{FLAG_FAIL_IF_NO_PROFIT, FLAG_FIXED_AMOUNT, FLAG_FLASHLOAN, FLAG_ORDERED_ROUTE},
+    markets::MarketId,
     markets::MarketAccounts,
 };
 
@@ -65,6 +66,15 @@ pub struct FindArbParams {
     /// and a simple cycle back to the base mint on-chain. Autosizing applies as for
     /// an unordered menu.
     pub ordered_route: bool,
+    /// Run the ordered route at exactly this input amount, in `base.mint` atomic units;
+    /// defaults to None. Prism then does no route discovery, no sizing and no quote: it
+    /// swaps this amount through the pools in order and reverts the transaction unless the
+    /// realized profit clears `min_profit_base_units`. Requires `ordered_route` and
+    /// `fail_if_no_profit`, a nonzero amount, and only the markets of
+    /// [`FIXED_AMOUNT_MARKETS`]. `max_dynamic_walk_steps` and `prism_cu_budget` are unused.
+    /// The caller chooses bin and tick arrays that cover the amount: a swap that needs
+    /// liquidity past the accounts sent fails and reverts the transaction.
+    pub fixed_amount: Option<u64>,
     /// Minimum realized profit floor in `base.mint` atomic units; defaults to 0.
     ///
     /// For WSOL this is native lamports. For USDC/USDT/USD1 this is 6-decimal
@@ -114,6 +124,7 @@ impl FindArbParams {
             flashloan: true,
             fail_if_no_profit: true,
             ordered_route: false,
+            fixed_amount: None,
             min_profit_base_units: 0,
             max_dynamic_walk_steps: 20,
             prism_cu_budget: None,
@@ -144,6 +155,12 @@ pub enum BuildError {
     MissingPools,
     #[error("ordered route requires 2 to 5 pools ({0})")]
     InvalidOrderedRoutePoolCount(usize),
+    #[error("fixed amount requires ordered_route and fail_if_no_profit")]
+    FixedAmountRequiresOrderedRouteAndFloor,
+    #[error("fixed amount must be nonzero")]
+    ZeroFixedAmount,
+    #[error("market id {0} does not support a fixed amount")]
+    FixedAmountUnsupportedMarket(u8),
     #[error("unsupported market id {0}")]
     UnsupportedMarketId(u8),
     #[error("unsupported token program {token_program} for {market}")]
@@ -174,6 +191,17 @@ pub enum BuildError {
     InvalidExtraFeeAccount,
 }
 
+/// The markets a fixed-amount route ([`FindArbParams::fixed_amount`]) may hold: Raydium V4,
+/// Meteora DAMM v2, Meteora DLMM, Pump AMM v2, Meteora DLMM Pro, BisonFi through DFlow.
+pub const FIXED_AMOUNT_MARKETS: [MarketId; 6] = [
+    MarketId::RaydiumV4,
+    MarketId::MeteoraDammV2,
+    MarketId::MeteoraDlmm,
+    MarketId::PumpfunAmmV2,
+    MarketId::MeteoraDlmmPro,
+    MarketId::BisonFiDflow,
+];
+
 /// Builds a Prism arbitrage instruction using the FindArb wire format (discriminator 13).
 ///
 /// Set [`FindArbParams::ordered_route`] to encode flag bit 3 and use the supplied
@@ -203,6 +231,14 @@ pub fn build_find_arb_instruction(params: FindArbParams) -> Result<Instruction, 
     if params.ordered_route && !(2..=5).contains(&params.pools.len()) {
         return Err(BuildError::InvalidOrderedRoutePoolCount(params.pools.len()));
     }
+    if let Some(amount) = params.fixed_amount {
+        if !params.ordered_route || !params.fail_if_no_profit {
+            return Err(BuildError::FixedAmountRequiresOrderedRouteAndFloor);
+        }
+        if amount == 0 {
+            return Err(BuildError::ZeroFixedAmount);
+        }
+    }
     let num_mints = u8::try_from(params.route_mints.len())
         .map_err(|_| BuildError::RouteMintCountOverflow(params.route_mints.len()))?;
     let num_pools = u8::try_from(params.pools.len())
@@ -214,13 +250,22 @@ pub fn build_find_arb_instruction(params: FindArbParams) -> Result<Instruction, 
         .map(MarketAccounts::resolve)
         .collect::<Result<Vec<_>, _>>()?;
 
+    if params.fixed_amount.is_some() {
+        if let Some(pool) = resolved_pools.iter().find(|pool| !FIXED_AMOUNT_MARKETS.contains(&pool.market_id())) {
+            return Err(BuildError::FixedAmountUnsupportedMarket(pool.market_id().as_u8()));
+        }
+    }
+
     let mut data = Vec::with_capacity(
-        17 + usize::from(params.extra_fee.is_some()) * 2 + resolved_pools.len(),
+        17 + usize::from(params.extra_fee.is_some()) * 2
+            + usize::from(params.fixed_amount.is_some()) * 8
+            + resolved_pools.len(),
     );
     data.push(FIND_ARB_DISCRIMINATOR);
     data.push(flags(params.flashloan, params.fail_if_no_profit)
         | if params.extra_fee.is_some() { 0x04 } else { 0 }
-        | if params.ordered_route { FLAG_ORDERED_ROUTE } else { 0 });
+        | if params.ordered_route { FLAG_ORDERED_ROUTE } else { 0 }
+        | if params.fixed_amount.is_some() { FLAG_FIXED_AMOUNT } else { 0 });
     data.push(params.max_dynamic_walk_steps);
     data.push(num_mints);
     data.push(num_pools);
@@ -228,6 +273,9 @@ pub fn build_find_arb_instruction(params: FindArbParams) -> Result<Instruction, 
     data.extend_from_slice(&params.prism_cu_budget.unwrap_or(0).to_le_bytes());
     if let Some(extra) = params.extra_fee {
         data.extend_from_slice(&extra.bps.to_le_bytes());
+    }
+    if let Some(amount) = params.fixed_amount {
+        data.extend_from_slice(&amount.to_le_bytes());
     }
     for pool in &resolved_pools {
         data.push(pool.market_id().as_u8());
