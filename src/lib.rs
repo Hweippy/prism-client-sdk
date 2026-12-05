@@ -20,7 +20,6 @@ use thiserror::Error;
 
 use crate::{
     constants::{FLAG_FAIL_IF_NO_PROFIT, FLAG_FIXED_AMOUNT, FLAG_FLASHLOAN, FLAG_ORDERED_ROUTE},
-    markets::MarketId,
     markets::MarketAccounts,
 };
 
@@ -70,8 +69,8 @@ pub struct FindArbParams {
     /// defaults to None. Prism then does no route discovery, no sizing and no quote: it
     /// swaps this amount through the pools in order and reverts the transaction unless the
     /// realized profit clears `min_profit_base_units`. Requires `ordered_route` and
-    /// `fail_if_no_profit`, a nonzero amount, and only the markets of
-    /// [`FIXED_AMOUNT_MARKETS`]. `max_dynamic_walk_steps` and `prism_cu_budget` are unused.
+    /// `fail_if_no_profit` and a nonzero amount; any market is taken (the accounts are the
+    /// caller's). `max_dynamic_walk_steps` and `prism_cu_budget` are unused.
     /// The caller chooses bin and tick arrays that cover the amount: a swap that needs
     /// liquidity past the accounts sent fails and reverts the transaction.
     pub fixed_amount: Option<u64>,
@@ -159,8 +158,6 @@ pub enum BuildError {
     FixedAmountRequiresOrderedRouteAndFloor,
     #[error("fixed amount must be nonzero")]
     ZeroFixedAmount,
-    #[error("market id {0} does not support a fixed amount")]
-    FixedAmountUnsupportedMarket(u8),
     #[error("unsupported market id {0}")]
     UnsupportedMarketId(u8),
     #[error("unsupported token program {token_program} for {market}")]
@@ -190,27 +187,6 @@ pub enum BuildError {
     #[error("extra fee token account aliases a settlement account")]
     InvalidExtraFeeAccount,
 }
-
-/// The markets a fixed-amount route ([`FindArbParams::fixed_amount`]) may hold: Raydium V4,
-/// Raydium CP, Raydium CLMM (+ Token-2022), Orca Whirlpool (+ Token-2022), Meteora DAMM v2,
-/// PancakeSwap (+ Token-2022), Meteora DLMM, Manifest, Pump AMM v2, Meteora DLMM Pro, BisonFi
-/// through DFlow.
-pub const FIXED_AMOUNT_MARKETS: [MarketId; 14] = [
-    MarketId::RaydiumV4,
-    MarketId::RaydiumCp,
-    MarketId::RaydiumClmm,
-    MarketId::OrcaWhirlpool,
-    MarketId::MeteoraDammV2,
-    MarketId::Pancakeswap,
-    MarketId::MeteoraDlmm,
-    MarketId::RaydiumClmmT22,
-    MarketId::PancakeswapT22,
-    MarketId::OrcaWhirlpoolT22,
-    MarketId::Manifest,
-    MarketId::PumpfunAmmV2,
-    MarketId::MeteoraDlmmPro,
-    MarketId::BisonFiDflow,
-];
 
 /// Builds a Prism arbitrage instruction using the FindArb wire format (discriminator 13).
 ///
@@ -259,12 +235,6 @@ pub fn build_find_arb_instruction(params: FindArbParams) -> Result<Instruction, 
         .copied()
         .map(MarketAccounts::resolve)
         .collect::<Result<Vec<_>, _>>()?;
-
-    if params.fixed_amount.is_some() {
-        if let Some(pool) = resolved_pools.iter().find(|pool| !FIXED_AMOUNT_MARKETS.contains(&pool.market_id())) {
-            return Err(BuildError::FixedAmountUnsupportedMarket(pool.market_id().as_u8()));
-        }
-    }
 
     let mut data = Vec::with_capacity(
         17 + usize::from(params.extra_fee.is_some()) * 2
