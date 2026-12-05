@@ -192,11 +192,21 @@ pub enum BuildError {
 }
 
 /// The markets a fixed-amount route ([`FindArbParams::fixed_amount`]) may hold: Raydium V4,
-/// Meteora DAMM v2, Meteora DLMM, Pump AMM v2, Meteora DLMM Pro, BisonFi through DFlow.
-pub const FIXED_AMOUNT_MARKETS: [MarketId; 6] = [
+/// Raydium CP, Raydium CLMM (+ Token-2022), Orca Whirlpool (+ Token-2022), Meteora DAMM v2,
+/// PancakeSwap (+ Token-2022), Meteora DLMM, Manifest, Pump AMM v2, Meteora DLMM Pro, BisonFi
+/// through DFlow.
+pub const FIXED_AMOUNT_MARKETS: [MarketId; 14] = [
     MarketId::RaydiumV4,
+    MarketId::RaydiumCp,
+    MarketId::RaydiumClmm,
+    MarketId::OrcaWhirlpool,
     MarketId::MeteoraDammV2,
+    MarketId::Pancakeswap,
     MarketId::MeteoraDlmm,
+    MarketId::RaydiumClmmT22,
+    MarketId::PancakeswapT22,
+    MarketId::OrcaWhirlpoolT22,
+    MarketId::Manifest,
     MarketId::PumpfunAmmV2,
     MarketId::MeteoraDlmmPro,
     MarketId::BisonFiDflow,

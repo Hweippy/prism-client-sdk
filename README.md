@@ -268,7 +268,7 @@ Prism checks the accounts and the route as for an ordered route, then swaps `fix
 Rules:
 
 - `ordered_route` and `fail_if_no_profit` must both be true, and the amount nonzero.
-- Markets: Raydium V4 (0), Meteora DAMM v2 (5), Meteora DLMM (9), Pump AMM v2 (30), Meteora DLMM Pro (31) and BisonFi through DFlow (34), listed in `FIXED_AMOUNT_MARKETS`.
+- Markets: Raydium V4 (0), Raydium CP (1), Raydium CLMM (2, 10), Orca Whirlpool (3, 12), Meteora DAMM v2 (5), PancakeSwap (8, 11), Meteora DLMM (9), Manifest (17), Pump AMM v2 (30), Meteora DLMM Pro (31) and BisonFi through DFlow (34), listed in `FIXED_AMOUNT_MARKETS`.
 - The pool account slices are the same as for any route. The caller picks bin and tick arrays that cover the amount: Prism does not cut the input to the liquidity of the accounts sent, so a swap that needs more fails inside the DEX and the transaction reverts. For Meteora DLMM, send the first live bin array in the swap's direction from the active bin and the next ones the amount reaches (three slots). For DLMM Pro, send the current tick array and the next ones in the swap's direction.
 - No rebate is claimed for the caller. On a Meteora DLMM leg, `host_fee_in` is forwarded as sent, so the caller's own token account on the pool's fee side receives the host share.
 
@@ -1219,7 +1219,7 @@ Arb outcome and execution errors:
 | `InvalidOrderedRoutePoolCount(count)` | `ordered_route` is true and a nonempty pool list has fewer than 2 or more than 5 entries. | Submit exactly 2–5 pools in route order. |
 | `FixedAmountRequiresOrderedRouteAndFloor` | `fixed_amount` is set without `ordered_route` or without `fail_if_no_profit`. | Set both; a fixed amount is an ordered route under the mandatory profit floor. |
 | `ZeroFixedAmount` | `fixed_amount` is `Some(0)`. | Send a nonzero input amount. |
-| `FixedAmountUnsupportedMarket(id)` | A pool of a fixed-amount route is on a market outside `FIXED_AMOUNT_MARKETS`. | Use only markets 0, 5, 9, 30, 31 and 34, or drop `fixed_amount` to let Prism size the route. |
+| `FixedAmountUnsupportedMarket(id)` | A pool of a fixed-amount route is on a market outside `FIXED_AMOUNT_MARKETS`. | Use only markets 0, 1, 2, 3, 5, 8, 9, 10, 11, 12, 17, 30, 31 and 34, or drop `fixed_amount` to let Prism size the route. |
 | `PoolCountOverflow(count)` | `pools.len()` does not fit the `u8` count field in the instruction data. | This is the wire-format ceiling, not a routing-size recommendation. Real transactions should hit account, byte, or compute budgets first. |
 | `UnsupportedMarketId(byte)` | `markets::MarketId::try_from(byte)` received a byte outside the SDK's supported market id range. | This does not occur when building with typed `MarketAccounts` variants, because the variant supplies the market id. |
 | `UnsupportedMarketTokenProgram { market, token_program }` | A unified market struct contains a token program other than SPL Token or Token-2022. | Supply the actual owner program of each endpoint mint. |
