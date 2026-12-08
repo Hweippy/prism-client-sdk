@@ -25,6 +25,7 @@ pub mod orca;
 pub mod pancakeswap;
 pub mod pumpfun;
 pub mod raydium;
+pub mod scorch;
 pub mod solfi;
 pub mod tessera;
 pub mod zerofi;
@@ -45,6 +46,7 @@ pub enum MarketId {
     Archer = 33,
     BisonFiDflow = 34,
     OneDex = 35,
+    Scorch = 36,
     Denali = 37,
     Deriverse = 38,
     Pancakeswap = 8,
@@ -98,6 +100,7 @@ impl MarketId {
             Self::Archer => "Archer",
             Self::BisonFiDflow => "BisonFiDflow",
             Self::OneDex => "OneDex",
+            Self::Scorch => "Scorch",
             Self::Denali => "Denali",
             Self::Deriverse => "Deriverse",
             Self::Pancakeswap => "Pancakeswap",
@@ -142,6 +145,7 @@ impl TryFrom<u8> for MarketId {
             33 => Ok(Self::Archer),
             34 => Ok(Self::BisonFiDflow),
             35 => Ok(Self::OneDex),
+            36 => Ok(Self::Scorch),
             37 => Ok(Self::Denali),
             38 => Ok(Self::Deriverse),
             8 => Ok(Self::Pancakeswap),
@@ -190,6 +194,8 @@ pub enum MarketAccounts {
     BisonFiDflow(bisonfi::BisonFiDflowAccounts),
     /// 1DEX (market 35): two-token pools at equal weights, SPL Token.
     OneDex(onedex::OneDexAccounts),
+    /// Scorch through DFlow (market 36): an exchange priced by its makers' oracle account.
+    Scorch(scorch::ScorchAccounts),
     /// Denali (market 37): a market maker's pool priced by its oracle account.
     Denali(denali::DenaliAccounts),
     /// Deriverse (market 38): a spot instrument, one pool and one order book.
@@ -304,6 +310,8 @@ impl MarketAccounts {
             Self::Archer(_) => MarketId::Archer,
             Self::BisonFiDflow(_) => MarketId::BisonFiDflow,
             Self::OneDex(_) => MarketId::OneDex,
+            // Both mints must be SPL Token; the token program comes from the prefix.
+            Self::Scorch(_) => MarketId::Scorch,
             // Both token programs come from the prefix.
             Self::Denali(_) => MarketId::Denali,
             // Both token programs come from the prefix.
@@ -403,6 +411,7 @@ impl MarketAccounts {
             Self::Archer(accounts) => archer::append(out, accounts),
             Self::BisonFiDflow(accounts) => bisonfi::append_dflow(out, accounts),
             Self::OneDex(accounts) => onedex::append(out, accounts),
+            Self::Scorch(accounts) => scorch::append(out, accounts),
             Self::Denali(accounts) => denali::append(out, accounts),
             Self::Deriverse(accounts) => deriverse::append(out, accounts),
             Self::Hylo(accounts) => hylo::append(out, accounts),
@@ -484,6 +493,7 @@ fn account_count_for_market(market_id: MarketId) -> usize {
         MarketId::Archer => 10,
         MarketId::BisonFiDflow => 11,
         MarketId::OneDex => 8,
+        MarketId::Scorch => 17,
         MarketId::Denali => 9,
         MarketId::Deriverse => 13,
         MarketId::Pancakeswap => 11,
