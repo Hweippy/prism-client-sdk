@@ -63,6 +63,7 @@ This crate is intentionally narrow. Callers must provide every account pubkey fr
 | [ZeroFi](#zerofi) | [`ZERor4xhbUycZ6gb9ntrhqscUcZmAbQDjEAtCf4hbZY`](https://solscan.io/account/ZERor4xhbUycZ6gb9ntrhqscUcZmAbQDjEAtCf4hbZY) |
 | [1DEX](#1dex-market-35) | [`DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm`](https://solscan.io/account/DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm) |
 | [Denali](#denali-market-37) | [`DNL1tgEj3nJovHw9jtyCCQD3arssCJzkmpDizknwzey4`](https://solscan.io/account/DNL1tgEj3nJovHw9jtyCCQD3arssCJzkmpDizknwzey4) |
+| [Deriverse](#deriverse-market-38) | [`DRVSpZ2YUYYKgZP8XtLhAGtT1zYSCKzeHfb4DgRnrgqD`](https://solscan.io/account/DRVSpZ2YUYYKgZP8XtLhAGtT1zYSCKzeHfb4DgRnrgqD) |
 
 ## Route Shape
 
@@ -87,7 +88,8 @@ In an unordered menu, Prism leaves out a pool it cannot trade or price exactly a
 - a HumidiFi pool when the same instruction also names Tessera or BisonFi (market 24 or 34), since HumidiFi then prices the swap differently;
 - a BisonFi pool with a Token-2022 mint, on either market;
 - a 1DEX pool with a token count other than 2, weights that differ, a fee rate that is no multiple of 1e-6, or a vault not owned by SPL Token;
-- a Denali pool that is paused (or the program's global pause), whose oracle is older than the pool's max age or not rewritten since the cluster's last restart, whose price is zero, or whose side B is a Token-2022 mint.
+- a Denali pool that is paused (or the program's global pause), whose oracle is older than the pool's max age or not rewritten since the cluster's last restart, whose price is zero, or whose side B is a Token-2022 mint;
+- a Deriverse instrument that is suspended or has expandable candles, that has a Token-2022 mint, whose book holds more than 32 price lines or 96 orders on a side, or that is closed both ways (no pool or book price inside the program's price bound).
 
 On routes of 3 to 5 hops, Prism also leaves out these bridge or middle legs: a pool between two Token-2022 mints, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Meteora DLMM Pro, Raydium CLMM, Orca Whirlpool, Manifest and Pumpfun AMM v2; a HumidiFi or Byreal dynamic-fee bridge with a Token-2022 mint; and a Pumpfun AMM market 7 pool anywhere but the first or last leg. No Hylo pair touches a Prism base mint, so a Hylo pool is only ever a middle leg of a 3- to 5-hop route; two Hylo legs on one levercoin read no trade. On Archer, a Token-2022 quote mint, or a Token-2022 base with more extension entries than the tokenized-stock mints carry (11), reads no trade.
 
@@ -462,6 +464,7 @@ user ATA                 writable
 34 BisonFiDflow
 35 OneDex
 37 Denali
+38 Deriverse
 ```
 
 These are wire IDs emitted by this SDK. IDs 4 and 27 are not supported: `MarketId::try_from` returns `UnsupportedMarketId` for both. Legacy DLMM wire ID 4 is intentionally not exposed: `MeteoraDlmm` always emits wire ID 9 and the 16-account `swap2` layout, including for SPL/SPL pools. The deprecated `MarketAccounts::MeteoraDlmmT22` and `MarketId::MeteoraDlmmT22` names remain source aliases for the same wire ID 9 and layout; they do not emit ID 4.
@@ -1182,6 +1185,36 @@ Use `MarketAccounts::Denali(markets::denali::DenaliAccounts { ... })` for market
 `DenaliPool::decode` reads the mints and vaults from a pool account the caller fetched, and `DenaliPool::accounts` builds the slice with the oracle derived (`oracle_address`); `pool_address` gives the pool of a pair. The slice carries no token program: Prism reads both from the instruction prefix. Side A may be SPL Token or Token-2022 (plain, or a zero-rate fee config); Prism leaves out a pool with a Token-2022 side B. Denali's swap checks the oracle address itself, so a wrong oracle fails the whole instruction, not just the pool. The leg names no vote account and no instructions sysvar, so the transaction can ride a Jito bundle.
 
 Prism trades both directions, as a direct pool, a bridge or any leg of a 3- to 5-hop route, on sized and ordered routes. A swap with side A in costs about 30,000 compute units on Denali's side plus under 1,100 for each price level it fills; with side B in, about 31,000 plus 7,000 to 11,000 for each level. A sized route reserves the most a swap up to the pool's size limit could cost, so a route with a Denali leg needs a larger compute limit than one on a cheaper market.
+
+### Deriverse (market 38)
+
+Use `MarketAccounts::Deriverse(markets::deriverse::DeriverseAccounts { ... })` for market **38** and its **13-account** layout. A Deriverse spot instrument trades an asset (side A) against a currency (side B) on one constant-product pool and one limit-order book; Prism quotes it exactly as the program's `f64` math does, at the slot of the transaction. Three instruments were live on 2026-12-08, each against USDC: [SOL](https://solscan.io/account/8Wk2L1yDovBJifCN1o86X7g7pDcqLau39m6tEsJ9Sheh), [USDT](https://solscan.io/account/H7o7KCr5n3whqcPsPkeCPWrzivKrarqzidD3kt8fijvB) and [cbBTC](https://solscan.io/account/3vzgUvXqpqdKH55R4xVcAbThoXt5xusVLojquA3s1YHh). An older Prism build rejects the ID with `Custom(1004)`.
+
+```text
+0  W   instrument                         caller; spot PDA of tag 7 (2,344 bytes)
+1      asset mint                         caller; instrument data offset 416
+2      currency mint                      caller; instrument data offset 448
+3  W   asset vault                        caller; asset token state data offset 40
+4  W   currency vault                     caller; currency token state data offset 40
+5  W   bids tree                          spot PDA of tag 14
+6  W   bid orders                         spot PDA of tag 16
+7  W   asks tree                          spot PDA of tag 15
+8  W   ask orders                         spot PDA of tag 17
+9  W   lines                              spot PDA of tag 18
+10 W   maps                               caller; instrument data offset 352
+11 W   client infos                       spot PDA of tag 12
+12     Deriverse program                  SDK constant
+```
+
+A spot PDA has two seeds under the Deriverse program: 16 bytes holding the version (1), the tag, the asset token id and the currency token id (each a `u32`, little endian), then `DERIVERSE_AUTHORITY` ([`5QLXhNtkVUEtCyzZ6C1iAavT2x6c6t6LdJcSwVnqWEii`](https://solscan.io/account/5QLXhNtkVUEtCyzZ6C1iAavT2x6c6t6LdJcSwVnqWEii), the program's PDA `["ndxnt"]`). `spot_address` derives one and `instrument_address` gives the instrument of a pair of token ids. The token ids are at instrument data offsets 12 and 16.
+
+Each mint has one vault, shared by every instrument that trades the mint. It is named by the mint's token state account (88 bytes), at `token_state_address(mint)`: a PDA of two seeds, the mint's first 28 bytes followed by the version (`u32`, little endian), then `DERIVERSE_AUTHORITY`. `DeriverseTokenState::decode` reads the mint (offset 8), the vault (offset 40) and the token id (offset 72) from its data.
+
+To build a slice, fetch the instrument and the two token state accounts. `DeriverseInstrument::decode` reads the token ids, the mints and the maps account, and `DeriverseInstrument::accounts_with_token_states` checks both token states against the instrument and returns the `DeriverseAccounts` with the six book PDAs derived. `DeriverseInstrument::accounts` does the same from two vault keys the caller already holds. Each derivation hashes, so build the struct once per instrument and keep it. The decoders make no RPC call and do not check the owner: check that each fetched account is owned by Deriverse.
+
+The slice carries no token program: Prism reads both from the instruction prefix, and both mints must be SPL Token. A lookup table for an instrument holds the 12 keys of the slice and the program; the authority is no account of the slice or of the swap. Prism checks the instrument, the mints, the lines and both order lists; Deriverse's swap checks the vaults, the trees, the maps and the client infos itself, so a wrong one of those fails the whole instruction, not just the pool. The swap needs no Deriverse client account for the signer. The leg names no vote account and no instructions sysvar, so the transaction can ride a Jito bundle.
+
+Prism trades both directions, as a direct pool, a bridge or any leg of a 3- to 5-hop route, on sized and ordered routes. Past its price bound (the market price plus or minus 1/8, or 1/16 on an instrument of similar assets such as USDT against USDC) Deriverse takes only part of an input; Prism never sends more than the swap takes. A swap costs about 24,000 to 37,000 compute units on Deriverse's side, plus up to 1,300 for each book line and up to 2,900 for each order it fills, so a route with a Deriverse leg needs a larger compute limit than one on a cheaper market.
 
 ### Tessera
 
