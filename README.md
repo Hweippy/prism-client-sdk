@@ -62,6 +62,7 @@ This crate is intentionally narrow. Callers must provide every account pubkey fr
 | [Tessera](#tessera) | [`TessVdML9pBGgG9yGks7o4HewRaXVAMuoVj4x83GLQH`](https://solscan.io/account/TessVdML9pBGgG9yGks7o4HewRaXVAMuoVj4x83GLQH) |
 | [ZeroFi](#zerofi) | [`ZERor4xhbUycZ6gb9ntrhqscUcZmAbQDjEAtCf4hbZY`](https://solscan.io/account/ZERor4xhbUycZ6gb9ntrhqscUcZmAbQDjEAtCf4hbZY) |
 | [1DEX](#1dex-market-35) | [`DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm`](https://solscan.io/account/DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm) |
+| [Scorch through DFlow](#scorch-market-36) | [`SCoRcH8c2dpjvcJD6FiPbCSQyQgu3PcUAWj2Xxx3mqn`](https://solscan.io/account/SCoRcH8c2dpjvcJD6FiPbCSQyQgu3PcUAWj2Xxx3mqn) |
 | [Denali](#denali-market-37) | [`DNL1tgEj3nJovHw9jtyCCQD3arssCJzkmpDizknwzey4`](https://solscan.io/account/DNL1tgEj3nJovHw9jtyCCQD3arssCJzkmpDizknwzey4) |
 | [Deriverse](#deriverse-market-38) | [`DRVSpZ2YUYYKgZP8XtLhAGtT1zYSCKzeHfb4DgRnrgqD`](https://solscan.io/account/DRVSpZ2YUYYKgZP8XtLhAGtT1zYSCKzeHfb4DgRnrgqD) |
 
@@ -88,6 +89,7 @@ In an unordered menu, Prism leaves out a pool it cannot trade or price exactly a
 - a HumidiFi pool when the same instruction also names Tessera or BisonFi (market 24 or 34), since HumidiFi then prices the swap differently;
 - a BisonFi pool with a Token-2022 mint, on either market;
 - a 1DEX pool with a token count other than 2, weights that differ, a fee rate that is no multiple of 1e-6, or a vault not owned by SPL Token;
+- a Scorch pair with a Token-2022 mint; whose oracle, pair config or an asset config is disabled; whose oracle time is more than 3 s from the clock, or whose price is older than a limit of the pair or of an asset, or not rewritten since the cluster's last restart; with more than 12 price rungs on a side, a per-class fee record or the ladder's mirror flag; or with an address more than 15 bump steps down its PDA search;
 - a Denali pool that is paused (or the program's global pause), whose oracle is older than the pool's max age or not rewritten since the cluster's last restart, whose price is zero, or whose side B is a Token-2022 mint;
 - a Deriverse instrument that is suspended or has expandable candles, that has a Token-2022 mint, whose book holds more than 32 price lines or 96 orders on a side, or that is closed both ways (no pool or book price inside the program's price bound).
 
@@ -463,6 +465,7 @@ user ATA                 writable
 33 Archer
 34 BisonFiDflow
 35 OneDex
+36 Scorch
 37 Denali
 38 Deriverse
 ```
@@ -1165,6 +1168,40 @@ Use `MarketAccounts::OneDex(markets::onedex::OneDexAccounts { ... })` for market
 ```
 
 `ONEDEX_FEE_OWNER` (`ATowQwFzdJBJ9VFSfoNKmuB8GiSeo8foM5vRriwmKmFB`) is the program's PDA `["token_auth_pda_seed"]`. Prism trades both directions, as a direct pool, a bridge or any leg of a 3- to 5-hop route, on sized and ordered routes. A swap costs 54,000 to 57,500 compute units on 1DEX's side, so a route with a 1DEX leg needs a larger compute limit than one on a cheaper market.
+
+### Scorch (market 36)
+
+Use `MarketAccounts::Scorch(markets::scorch::ScorchAccounts { ... })` for market **36** and its **17-account** layout. Scorch is an exchange priced by one oracle account that its makers rewrite several times a slot: a pair trades on its own ladder of price rungs, or in two hops through USD on its assets' ladders. Prism swaps through the DFlow aggregator ([`DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH`](https://solscan.io/account/DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH)), as on market 34, and quotes the pair exactly as the pricing program does, at the slot of the transaction. 174 pairs over 45 assets were live on 2026-12-08, 132 of them between two SPL Token mints. An older Prism build rejects the ID with `Custom(1004)`.
+
+```text
+0  W   pair config                        caller; PDA ["pair_config", mint_a, mint_b, "v0"] of SCORCH_PRICING (658 bytes)
+1  W   asset config A                     caller; PDA ["asset_config", mint_a, "v0"] of SCORCH_PRICING (624 bytes)
+2  W   asset config B                     caller; PDA ["asset_config", mint_b, "v0"] of SCORCH_PRICING
+3      oracle                             SDK constant (SCORCH_ORACLE)
+4  W   vault_a                            caller; pair data offset 48
+5  W   vault_b                            caller; pair data offset 114
+6      mint_a                             caller; pair data offset 16
+7      mint_b                             caller; pair data offset 82
+8      authority                          SDK constant (SCORCH_AUTHORITY)
+9      Scorch program                     SDK constant (SCORCH)
+10     pricing program                    SDK constant (SCORCH_PRICING)
+11     DFlow program                      SDK constant (DFLOW)
+12     DFlow event authority              SDK constant (DFLOW_EVENT_AUTHORITY)
+13     instructions sysvar                SDK constant
+14     associated token program           SDK constant
+15     Token-2022 program                 SDK constant
+16     system program                     SDK constant
+```
+
+The pricing program ([`ojh19ojaKduoJZuaJADhcVGp4xt1TcdAvZmpVsCorch`](https://solscan.io/account/ojh19ojaKduoJZuaJADhcVGp4xt1TcdAvZmpVsCorch)) owns the oracle ([`HLixVmXdBqzP1sXT9au4BHcvUjDgx5ev16cEJdd9tUSM`](https://solscan.io/account/HLixVmXdBqzP1sXT9au4BHcvUjDgx5ev16cEJdd9tUSM), 4,144 bytes), the pair configs (first byte 2) and the asset configs (first byte 1). The authority ([`EHcege7dok1iYs7SxL2XzDPvhg6XzMVcx2V5SkMUurJP`](https://solscan.io/account/EHcege7dok1iYs7SxL2XzDPvhg6XzMVcx2V5SkMUurJP)) owns every vault: a mint's vault is the authority's associated token account, one for every pair of the mint.
+
+Every account of a pair follows from its two mints. `ScorchAccounts::from_mints(mint_a, mint_b)` builds the whole slice with no account fetched, for two SPL Token mints, the only pairs Prism trades. `pair_address`, `asset_config_address` and `vault_address(mint, token_program)` give the single addresses. `ScorchPair::decode` reads the asset indexes, the mints and the vaults from a pair config the caller fetched, and `ScorchPair::accounts(pair)` builds the slice from it with both asset configs derived. Each derivation hashes, so build the struct once per pair and keep it. The decoders make no RPC call and do not check the owner: check that each fetched account is owned by the pricing program.
+
+Mind the order of the mints. The pair's seeds name mint A then mint B, and a pair exists in one order only: the other order gives the address of an account that does not exist. The order is not a sort of the mint addresses. On the 174 pairs of 2026-12-08 (slot 479,058,691), side A is always the asset with the larger asset index, a `u16` at asset config data offset 14 (`ScorchAssetConfig::decode`; the pair holds both at offsets 14 and 80). SOL has a larger index than USDC, so that pair is `from_mints(WSOL, USDC)`. This rule is read from those accounts, not from the program. To order two mints, fetch their asset configs and compare the indexes, or derive both pair addresses and keep the one that exists.
+
+A lookup table for Scorch holds the ten keys shared by every pair (`SCORCH_SHARED_ACCOUNTS`: slice index 3, then 8 to 16) and seven keys a pair; the asset config, the vault and the mint of an asset are shared by all of its pairs. The slice carries no token program: Prism reads it from the instruction prefix, and both mints must be SPL Token (the Token-2022 program at index 15 is there because DFlow asks for it). Prism checks the fixed keys, the owners, the sizes, and the mints, vaults and asset configs against the pair; the pricing program checks the three PDAs itself. The instruction's signer must be writable, as DFlow requires. The fee payer always is. The slice names the instructions sysvar but no vote account, so the transaction can ride a Jito bundle.
+
+Prism trades both directions, as a direct pool, a bridge or any leg of a 3- to 5-hop route, on sized and ordered routes. The makers move the oracle several times a slot and every swap rewrites its asset configs, so a price read off chain holds for its own slot at most. A swap through DFlow costs about 96,000 to 103,000 compute units at one price rung, plus about 560 for each further rung and 1,500 for each bump step of the three PDA searches (0 to 9 a pair). The pricing program also hashes a receipt whose length falls as the top-level instruction names more accounts: the full cost holds up to 28 accounts, and the swap is about 18,500 cheaper from 29, 37,000 from 47 and 47,000 from 65. Size the compute limit for it.
 
 ### Denali (market 37)
 
