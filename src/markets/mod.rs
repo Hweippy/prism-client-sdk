@@ -10,6 +10,7 @@ pub mod alphaq;
 pub mod archer;
 pub mod bisonfi;
 pub mod byreal;
+pub mod denali;
 pub mod fusion;
 pub mod futarchy;
 pub mod goonfi;
@@ -43,6 +44,7 @@ pub enum MarketId {
     Archer = 33,
     BisonFiDflow = 34,
     OneDex = 35,
+    Denali = 37,
     Pancakeswap = 8,
     MeteoraDlmm = 9,
     RaydiumClmmT22 = 10,
@@ -94,6 +96,7 @@ impl MarketId {
             Self::Archer => "Archer",
             Self::BisonFiDflow => "BisonFiDflow",
             Self::OneDex => "OneDex",
+            Self::Denali => "Denali",
             Self::Pancakeswap => "Pancakeswap",
             Self::RaydiumClmmT22 => "RaydiumClmmT22",
             Self::PancakeswapT22 => "PancakeswapT22",
@@ -136,6 +139,7 @@ impl TryFrom<u8> for MarketId {
             33 => Ok(Self::Archer),
             34 => Ok(Self::BisonFiDflow),
             35 => Ok(Self::OneDex),
+            37 => Ok(Self::Denali),
             8 => Ok(Self::Pancakeswap),
             9 => Ok(Self::MeteoraDlmm),
             10 => Ok(Self::RaydiumClmmT22),
@@ -182,6 +186,8 @@ pub enum MarketAccounts {
     BisonFiDflow(bisonfi::BisonFiDflowAccounts),
     /// 1DEX (market 35): two-token pools at equal weights, SPL Token.
     OneDex(onedex::OneDexAccounts),
+    /// Denali (market 37): a market maker's pool priced by its oracle account.
+    Denali(denali::DenaliAccounts),
     Pancakeswap(pancakeswap::PancakeswapAccounts),
     #[deprecated(
         note = "use MeteoraDlmm; this alias emits wire ID 9 and the Swap2 layout"
@@ -292,6 +298,8 @@ impl MarketAccounts {
             Self::Archer(_) => MarketId::Archer,
             Self::BisonFiDflow(_) => MarketId::BisonFiDflow,
             Self::OneDex(_) => MarketId::OneDex,
+            // Both token programs come from the prefix.
+            Self::Denali(_) => MarketId::Denali,
             // Every levercoin pair is SPL Token; the slice carries the program.
             Self::Hylo(_) => MarketId::Hylo,
             Self::Pancakeswap(accounts) => paired_market_id(
@@ -387,6 +395,7 @@ impl MarketAccounts {
             Self::Archer(accounts) => archer::append(out, accounts),
             Self::BisonFiDflow(accounts) => bisonfi::append_dflow(out, accounts),
             Self::OneDex(accounts) => onedex::append(out, accounts),
+            Self::Denali(accounts) => denali::append(out, accounts),
             Self::Hylo(accounts) => hylo::append(out, accounts),
             Self::Pancakeswap(accounts) => {
                 if market_id == MarketId::PancakeswapT22 {
@@ -466,6 +475,7 @@ fn account_count_for_market(market_id: MarketId) -> usize {
         MarketId::Archer => 10,
         MarketId::BisonFiDflow => 11,
         MarketId::OneDex => 8,
+        MarketId::Denali => 9,
         MarketId::Pancakeswap => 11,
         MarketId::RaydiumClmmT22 => 15,
         MarketId::PancakeswapT22 => 15,
