@@ -62,6 +62,7 @@ This crate is intentionally narrow. Callers must provide every account pubkey fr
 | [Tessera](#tessera) | [`TessVdML9pBGgG9yGks7o4HewRaXVAMuoVj4x83GLQH`](https://solscan.io/account/TessVdML9pBGgG9yGks7o4HewRaXVAMuoVj4x83GLQH) |
 | [ZeroFi](#zerofi) | [`ZERor4xhbUycZ6gb9ntrhqscUcZmAbQDjEAtCf4hbZY`](https://solscan.io/account/ZERor4xhbUycZ6gb9ntrhqscUcZmAbQDjEAtCf4hbZY) |
 | [1DEX](#1dex-market-35) | [`DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm`](https://solscan.io/account/DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm) |
+| [Denali](#denali-market-37) | [`DNL1tgEj3nJovHw9jtyCCQD3arssCJzkmpDizknwzey4`](https://solscan.io/account/DNL1tgEj3nJovHw9jtyCCQD3arssCJzkmpDizknwzey4) |
 
 ## Route Shape
 
@@ -85,7 +86,8 @@ In an unordered menu, Prism leaves out a pool it cannot trade or price exactly a
 - a Pumpfun AMM market 7 pool without cashback (use market 30), or a market 7 pool quoted in another mint than WSOL without its cashback account;
 - a HumidiFi pool when the same instruction also names Tessera or BisonFi (market 24 or 34), since HumidiFi then prices the swap differently;
 - a BisonFi pool with a Token-2022 mint, on either market;
-- a 1DEX pool with a token count other than 2, weights that differ, a fee rate that is no multiple of 1e-6, or a vault not owned by SPL Token.
+- a 1DEX pool with a token count other than 2, weights that differ, a fee rate that is no multiple of 1e-6, or a vault not owned by SPL Token;
+- a Denali pool that is paused (or the program's global pause), whose oracle is older than the pool's max age or not rewritten since the cluster's last restart, whose price is zero, or whose side B is a Token-2022 mint.
 
 On routes of 3 to 5 hops, Prism also leaves out these bridge or middle legs: a pool between two Token-2022 mints, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Meteora DLMM Pro, Raydium CLMM, Orca Whirlpool, Manifest and Pumpfun AMM v2; a HumidiFi or Byreal dynamic-fee bridge with a Token-2022 mint; and a Pumpfun AMM market 7 pool anywhere but the first or last leg. No Hylo pair touches a Prism base mint, so a Hylo pool is only ever a middle leg of a 3- to 5-hop route; two Hylo legs on one levercoin read no trade. On Archer, a Token-2022 quote mint, or a Token-2022 base with more extension entries than the tokenized-stock mints carry (11), reads no trade.
 
@@ -459,6 +461,7 @@ user ATA                 writable
 33 Archer
 34 BisonFiDflow
 35 OneDex
+37 Denali
 ```
 
 These are wire IDs emitted by this SDK. IDs 4 and 27 are not supported: `MarketId::try_from` returns `UnsupportedMarketId` for both. Legacy DLMM wire ID 4 is intentionally not exposed: `MeteoraDlmm` always emits wire ID 9 and the 16-account `swap2` layout, including for SPL/SPL pools. The deprecated `MarketAccounts::MeteoraDlmmT22` and `MarketId::MeteoraDlmmT22` names remain source aliases for the same wire ID 9 and layout; they do not emit ID 4.
@@ -1159,6 +1162,26 @@ Use `MarketAccounts::OneDex(markets::onedex::OneDexAccounts { ... })` for market
 ```
 
 `ONEDEX_FEE_OWNER` (`ATowQwFzdJBJ9VFSfoNKmuB8GiSeo8foM5vRriwmKmFB`) is the program's PDA `["token_auth_pda_seed"]`. Prism trades both directions, as a direct pool, a bridge or any leg of a 3- to 5-hop route, on sized and ordered routes. A swap costs 54,000 to 57,500 compute units on 1DEX's side, so a route with a 1DEX leg needs a larger compute limit than one on a cheaper market.
+
+### Denali (market 37)
+
+Use `MarketAccounts::Denali(markets::denali::DenaliAccounts { ... })` for market **37** and its **9-account** layout. Denali is a market maker's pool, one per pair of mints, priced by an oracle account the maker rewrites about every slot; Prism quotes it exactly as the program does, at the slot of the transaction. Side A is the pool's first mint, side B its second (USDC on every pool live on 2026-12-08). An older Prism build rejects the ID with `Custom(1004)`.
+
+```text
+0  W   pool                               caller; PDA ["market", mint_a, mint_b] of Denali (517 bytes)
+1      mint_a                             caller; pool data offset 72
+2      mint_b                             caller; pool data offset 104
+3  W   vault_a                            caller; pool data offset 136
+4  W   vault_b                            caller; pool data offset 168
+5      oracle                             caller; PDA ["oracle", pool] of DENALI_ORACLE_PROGRAM
+6      config                             SDK constant (DENALI_CONFIG)
+7      event authority                    SDK constant (DENALI_EVENT_AUTHORITY)
+8      Denali program                     SDK constant
+```
+
+`DenaliPool::decode` reads the mints and vaults from a pool account the caller fetched, and `DenaliPool::accounts` builds the slice with the oracle derived (`oracle_address`); `pool_address` gives the pool of a pair. The slice carries no token program: Prism reads both from the instruction prefix. Side A may be SPL Token or Token-2022 (plain, or a zero-rate fee config); Prism leaves out a pool with a Token-2022 side B. Denali's swap checks the oracle address itself, so a wrong oracle fails the whole instruction, not just the pool. The leg names no vote account and no instructions sysvar, so the transaction can ride a Jito bundle.
+
+Prism trades both directions, as a direct pool, a bridge or any leg of a 3- to 5-hop route, on sized and ordered routes. A swap with side A in costs about 30,000 compute units on Denali's side plus under 1,100 for each price level it fills; with side B in, about 31,000 plus 7,000 to 11,000 for each level. A sized route reserves the most a swap up to the pool's size limit could cost, so a route with a Denali leg needs a larger compute limit than one on a cheaper market.
 
 ### Tessera
 
