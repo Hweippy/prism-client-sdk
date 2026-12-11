@@ -160,8 +160,6 @@ pub enum BuildError {
     ZeroFixedAmount,
     #[error("unsupported market id {0}")]
     UnsupportedMarketId(u8),
-    #[error("{market} trades on Prism's fixed-amount route only")]
-    FixedAmountRouteOnly { market: &'static str },
     #[error("unsupported token program {token_program} for {market}")]
     UnsupportedMarketTokenProgram {
         market: &'static str,
@@ -237,12 +235,6 @@ pub fn build_find_arb_instruction(params: FindArbParams) -> Result<Instruction, 
         .copied()
         .map(MarketAccounts::resolve)
         .collect::<Result<Vec<_>, _>>()?;
-    // Prism has no quote for such a market: it trades on the fixed-amount route only.
-    if params.fixed_amount.is_none() {
-        if let Some(pool) = resolved_pools.iter().find(|pool| pool.market_id().fixed_amount_only()) {
-            return Err(BuildError::FixedAmountRouteOnly { market: pool.market_id().name() });
-        }
-    }
 
     let mut data = Vec::with_capacity(
         17 + usize::from(params.extra_fee.is_some()) * 2

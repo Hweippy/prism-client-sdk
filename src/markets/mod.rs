@@ -81,13 +81,6 @@ impl MarketId {
         self as u8
     }
 
-    /// Markets Prism trades on its fixed-amount route only (flag `0x10`): it
-    /// has no quote for them, so a sized route skips such a pool, and a sized
-    /// menu that holds one beside other pools fails with `Custom(5007)`.
-    pub const fn fixed_amount_only(self) -> bool {
-        matches!(self, Self::SplTokenSwap | Self::OrcaTokenSwapV1 | Self::OrcaTokenSwapV2)
-    }
-
     /// Deprecated source-compatibility alias for the old DLMM Token-2022
     /// name. It intentionally resolves to the single Swap2 wire ID (9); the
     /// legacy ID 4 is not part of this SDK's public wire-ID set anymore.
@@ -217,11 +210,11 @@ pub enum MarketAccounts {
     Denali(denali::DenaliAccounts),
     /// Deriverse (market 38): a spot instrument, one pool and one order book.
     Deriverse(deriverse::DeriverseAccounts),
-    /// SPL Token Swap (market 39): fixed-amount route only.
+    /// SPL Token Swap (market 39).
     SplTokenSwap(token_swap::TokenSwapAccounts),
-    /// Orca Token Swap v1 (market 40): fixed-amount route only.
+    /// Orca Token Swap v1 (market 40).
     OrcaTokenSwapV1(token_swap::TokenSwapAccounts),
-    /// Orca Token Swap v2 (market 41): fixed-amount route only.
+    /// Orca Token Swap v2 (market 41).
     OrcaTokenSwapV2(token_swap::TokenSwapAccounts),
     Pancakeswap(pancakeswap::PancakeswapAccounts),
     #[deprecated(
