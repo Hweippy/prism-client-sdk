@@ -65,6 +65,9 @@ This crate is intentionally narrow. Callers must provide every account pubkey fr
 | [Scorch through DFlow](#scorch-market-36) | [`SCoRcH8c2dpjvcJD6FiPbCSQyQgu3PcUAWj2Xxx3mqn`](https://solscan.io/account/SCoRcH8c2dpjvcJD6FiPbCSQyQgu3PcUAWj2Xxx3mqn) |
 | [Denali](#denali-market-37) | [`DNL1tgEj3nJovHw9jtyCCQD3arssCJzkmpDizknwzey4`](https://solscan.io/account/DNL1tgEj3nJovHw9jtyCCQD3arssCJzkmpDizknwzey4) |
 | [Deriverse](#deriverse-market-38) | [`DRVSpZ2YUYYKgZP8XtLhAGtT1zYSCKzeHfb4DgRnrgqD`](https://solscan.io/account/DRVSpZ2YUYYKgZP8XtLhAGtT1zYSCKzeHfb4DgRnrgqD) |
+| [SPL Token Swap](#token-swap-family-markets-39-to-41) | [`SwaPpA9LAaLfeLi3a68M4DjnLqgtticKg6CnyNwgAC8`](https://solscan.io/account/SwaPpA9LAaLfeLi3a68M4DjnLqgtticKg6CnyNwgAC8) |
+| [Orca Token Swap v1](#token-swap-family-markets-39-to-41) | [`DjVE6JNiYqPL2QXyCUUh8rNjHrbz9hXHNYt99MQ59qw1`](https://solscan.io/account/DjVE6JNiYqPL2QXyCUUh8rNjHrbz9hXHNYt99MQ59qw1) |
+| [Orca Token Swap v2](#token-swap-family-markets-39-to-41) | [`9W959DqEETiGZocYWCQPaJ6sBmUzgfxXfqGeTEdp3aQP`](https://solscan.io/account/9W959DqEETiGZocYWCQPaJ6sBmUzgfxXfqGeTEdp3aQP) |
 
 ## Route Shape
 
@@ -444,6 +447,9 @@ user ATA                 writable
 36 Scorch
 37 Denali
 38 Deriverse
+39 SplTokenSwap
+40 OrcaTokenSwapV1
+41 OrcaTokenSwapV2
 ```
 
 These are wire IDs emitted by this SDK. IDs 4 and 27 are not supported: `MarketId::try_from` returns `UnsupportedMarketId` for both. Legacy DLMM wire ID 4 is intentionally not exposed: `MeteoraDlmm` always emits wire ID 9 and the 16-account `swap2` layout, including for SPL/SPL pools. The deprecated `MarketAccounts::MeteoraDlmmT22` and `MarketId::MeteoraDlmmT22` names remain source aliases for the same wire ID 9 and layout; they do not emit ID 4.
@@ -1229,6 +1235,24 @@ The slice carries no token program: Prism reads both from the instruction prefix
 
 Prism trades both directions, as a direct pool, a bridge or any leg of a 3- to 5-hop route, on sized and ordered routes. Past its price bound (the market price plus or minus 1/8, or 1/16 on an instrument of similar assets such as USDT against USDC) Deriverse takes only part of an input; Prism never sends more than the swap takes. A swap costs about 24,000 to 37,000 compute units on Deriverse's side, plus up to 1,300 for each book line and up to 2,900 for each order it fills, so a route with a Deriverse leg needs a larger compute limit than one on a cheaper market.
 
+### Token Swap family (markets 39 to 41)
+
+Use `MarketAccounts::SplTokenSwap`, `MarketAccounts::OrcaTokenSwapV1` or `MarketAccounts::OrcaTokenSwapV2`, each with a `markets::token_swap::TokenSwapAccounts { ... }`, for markets **39**, **40** and **41** and their **7-account** layout. The three programs run the same SPL Token Swap code (a constant-product or stable curve, 324-byte `SwapV1` pool); the variant only picks the program the slice ends with. An older Prism build rejects these IDs with `Custom(1004)`.
+
+```text
+0      pool                               caller; owned by the market's program (324 bytes)
+1      authority                          create_program_address([pool, [nonce]], program), nonce at pool data offset 2
+2  W   vault A                            caller; pool data offset 35
+3  W   vault B                            caller; pool data offset 67
+4  W   pool mint                          caller; pool data offset 99 (the LP mint)
+5  W   fee account                        caller; pool data offset 195
+6      Token Swap program                 SDK constant of the variant
+```
+
+The authority is a program address with the pool's own nonce, not a PDA search: derive it with `create_program_address`. The swap mints the owner fee as LP tokens into the fee account; on Orca v1 the fee rate is zero and the fee account of some pools is closed on chain, and the swap still works with the closed key. Both mints must be SPL Token; Prism reads the token programs from the instruction prefix.
+
+Prism trades these pools only on its fixed-amount ordered route, so this build refuses a slice of these markets with `BuildError::FixedAmountRouteOnly`. On a sized route Prism has no quote and no compute rows for them: a menu with other pools fails with `Custom(5007)`, and an ordered sized route fails with `Custom(3012)`. The swap may take a few atoms less than the input, since the curve rounds the output's reserve up and then cuts the input back to the least amount that reaches it; the atoms left stay in the signer's account. A swap costs about 39,000 to 51,000 compute units on SPL Token Swap and Orca v2, and about 17,000 on Orca v1, which charges no owner fee.
+
 ### Tessera
 
 ```text
@@ -1312,6 +1336,7 @@ Arb outcome and execution errors:
 | `InvalidPoolData { market }` | `MeteoraDlmmProPool::decode` received data that is too short or does not start with the pool discriminator. | Pass the data of an account owned by the DLMM Pro program. |
 | `UnsupportedPoolState { market, reason }` | `MeteoraDlmmProPool::accounts` was called on a pool Prism leaves out or cannot trade. | Drop the pool from the menu. See [Pools the SDK refuses](#pools-the-sdk-refuses). |
 | `AddressDerivationFailed { market }` | No program address exists for the seeds. | Not expected for a real pool address. |
+| `FixedAmountRouteOnly { market }` | A pool is on a market Prism trades on its fixed-amount route only (the Token Swap family, markets 39 to 41). | Drop the pool from the menu. |
 | `InvalidExtraFeeBps` | An enabled extra fee is outside `1..=8999`. | Use `extra_fee: None` to disable it. |
 | `InvalidExtraFeeAccount` | The extra recipient aliases the signer base account or Prism settlement destination. | Supply a distinct base-mint token account. |
 
