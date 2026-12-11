@@ -14,8 +14,8 @@ pub const ORCA_TOKEN_SWAP_V2: Pubkey = Pubkey::from_str_const("9W959DqEETiGZocYW
 /// pool layout (`SwapV1`, 324 bytes) on three programs. The market variant
 /// picks the program.
 ///
-/// Side A is the pool's token A, side B its token B. Prism trades these pools
-/// on the fixed-amount route only.
+/// Side A is the pool's token A, side B its token B. Prism sizes routes on
+/// the constant-product pools; the fixed-amount route takes every curve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TokenSwapAccounts {
     pub pool: Pubkey,

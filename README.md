@@ -1251,7 +1251,7 @@ Use `MarketAccounts::SplTokenSwap`, `MarketAccounts::OrcaTokenSwapV1` or `Market
 
 The authority is a program address with the pool's own nonce, not a PDA search: derive it with `create_program_address`. The swap mints the owner fee as LP tokens into the fee account; on Orca v1 the fee rate is zero and the fee account of some pools is closed on chain, and the swap still works with the closed key. Both mints must be SPL Token; Prism reads the token programs from the instruction prefix.
 
-Prism trades these pools only on its fixed-amount ordered route, so this build refuses a slice of these markets with `BuildError::FixedAmountRouteOnly`. On a sized route Prism has no quote and no compute rows for them: a menu whose other pools find a trade fails with `Custom(5007)` (with no trade it ends in `Custom(5000)`), and an ordered sized route fails with `Custom(3012)`. The swap may take a few atoms less than the input, since the curve rounds the output's reserve up and then cuts the input back to the least amount that reaches it; the atoms left stay in the signer's account. A swap costs about 39,000 to 51,000 compute units on SPL Token Swap and Orca v2, and about 17,000 on Orca v1, which charges no owner fee.
+Prism trades a constant-product pool on every route: as a direct pool, a bridge or any leg of a 3- to 5-hop route, sized or ordered, both directions. It skips on a sized route a pool on another curve (Orca v2's stable pools, SPL's constant price pools), a pool with a Token-2022 vault, and a pool that charges an owner fee while its fee account is closed (the swap would fail); an ordered sized route with such a pool fails with `Custom(3012)`. The fixed-amount route reads no pool and takes every curve. The swap may take a few atoms less than the input, since the curve rounds the output's reserve up and then cuts the input back to the least amount that reaches it; the atoms left stay in the signer's account. A swap costs about 15,000 to 28,000 compute units without an owner fee (Orca v1's pools) and about 35,000 to 66,000 with one (most SPL Token Swap and Orca v2 pools), more on larger reserves and, with an owner fee, on larger inputs, so a route with such a leg needs a larger compute limit than one on a cheaper market.
 
 ### Tessera
 
@@ -1336,7 +1336,6 @@ Arb outcome and execution errors:
 | `InvalidPoolData { market }` | `MeteoraDlmmProPool::decode` received data that is too short or does not start with the pool discriminator. | Pass the data of an account owned by the DLMM Pro program. |
 | `UnsupportedPoolState { market, reason }` | `MeteoraDlmmProPool::accounts` was called on a pool Prism leaves out or cannot trade. | Drop the pool from the menu. See [Pools the SDK refuses](#pools-the-sdk-refuses). |
 | `AddressDerivationFailed { market }` | No program address exists for the seeds. | Not expected for a real pool address. |
-| `FixedAmountRouteOnly { market }` | A pool is on a market Prism trades on its fixed-amount route only (the Token Swap family, markets 39 to 41). | Drop the pool from the menu. |
 | `InvalidExtraFeeBps` | An enabled extra fee is outside `1..=8999`. | Use `extra_fee: None` to disable it. |
 | `InvalidExtraFeeAccount` | The extra recipient aliases the signer base account or Prism settlement destination. | Supply a distinct base-mint token account. |
 
