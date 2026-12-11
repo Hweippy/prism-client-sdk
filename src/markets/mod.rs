@@ -28,6 +28,7 @@ pub mod raydium;
 pub mod scorch;
 pub mod solfi;
 pub mod tessera;
+pub mod token_swap;
 pub mod zerofi;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +50,9 @@ pub enum MarketId {
     Scorch = 36,
     Denali = 37,
     Deriverse = 38,
+    SplTokenSwap = 39,
+    OrcaTokenSwapV1 = 40,
+    OrcaTokenSwapV2 = 41,
     Pancakeswap = 8,
     MeteoraDlmm = 9,
     RaydiumClmmT22 = 10,
@@ -103,6 +107,9 @@ impl MarketId {
             Self::Scorch => "Scorch",
             Self::Denali => "Denali",
             Self::Deriverse => "Deriverse",
+            Self::SplTokenSwap => "SplTokenSwap",
+            Self::OrcaTokenSwapV1 => "OrcaTokenSwapV1",
+            Self::OrcaTokenSwapV2 => "OrcaTokenSwapV2",
             Self::Pancakeswap => "Pancakeswap",
             Self::RaydiumClmmT22 => "RaydiumClmmT22",
             Self::PancakeswapT22 => "PancakeswapT22",
@@ -148,6 +155,9 @@ impl TryFrom<u8> for MarketId {
             36 => Ok(Self::Scorch),
             37 => Ok(Self::Denali),
             38 => Ok(Self::Deriverse),
+            39 => Ok(Self::SplTokenSwap),
+            40 => Ok(Self::OrcaTokenSwapV1),
+            41 => Ok(Self::OrcaTokenSwapV2),
             8 => Ok(Self::Pancakeswap),
             9 => Ok(Self::MeteoraDlmm),
             10 => Ok(Self::RaydiumClmmT22),
@@ -200,6 +210,12 @@ pub enum MarketAccounts {
     Denali(denali::DenaliAccounts),
     /// Deriverse (market 38): a spot instrument, one pool and one order book.
     Deriverse(deriverse::DeriverseAccounts),
+    /// SPL Token Swap (market 39).
+    SplTokenSwap(token_swap::TokenSwapAccounts),
+    /// Orca Token Swap v1 (market 40).
+    OrcaTokenSwapV1(token_swap::TokenSwapAccounts),
+    /// Orca Token Swap v2 (market 41).
+    OrcaTokenSwapV2(token_swap::TokenSwapAccounts),
     Pancakeswap(pancakeswap::PancakeswapAccounts),
     #[deprecated(
         note = "use MeteoraDlmm; this alias emits wire ID 9 and the Swap2 layout"
@@ -316,6 +332,10 @@ impl MarketAccounts {
             Self::Denali(_) => MarketId::Denali,
             // Both token programs come from the prefix.
             Self::Deriverse(_) => MarketId::Deriverse,
+            // SPL Token on both sides; the token program comes from the prefix.
+            Self::SplTokenSwap(_) => MarketId::SplTokenSwap,
+            Self::OrcaTokenSwapV1(_) => MarketId::OrcaTokenSwapV1,
+            Self::OrcaTokenSwapV2(_) => MarketId::OrcaTokenSwapV2,
             // Every levercoin pair is SPL Token; the slice carries the program.
             Self::Hylo(_) => MarketId::Hylo,
             Self::Pancakeswap(accounts) => paired_market_id(
@@ -414,6 +434,9 @@ impl MarketAccounts {
             Self::Scorch(accounts) => scorch::append(out, accounts),
             Self::Denali(accounts) => denali::append(out, accounts),
             Self::Deriverse(accounts) => deriverse::append(out, accounts),
+            Self::SplTokenSwap(accounts) => token_swap::append(out, accounts, token_swap::SPL_TOKEN_SWAP),
+            Self::OrcaTokenSwapV1(accounts) => token_swap::append(out, accounts, token_swap::ORCA_TOKEN_SWAP_V1),
+            Self::OrcaTokenSwapV2(accounts) => token_swap::append(out, accounts, token_swap::ORCA_TOKEN_SWAP_V2),
             Self::Hylo(accounts) => hylo::append(out, accounts),
             Self::Pancakeswap(accounts) => {
                 if market_id == MarketId::PancakeswapT22 {
@@ -496,6 +519,7 @@ fn account_count_for_market(market_id: MarketId) -> usize {
         MarketId::Scorch => 17,
         MarketId::Denali => 9,
         MarketId::Deriverse => 13,
+        MarketId::SplTokenSwap | MarketId::OrcaTokenSwapV1 | MarketId::OrcaTokenSwapV2 => 7,
         MarketId::Pancakeswap => 11,
         MarketId::RaydiumClmmT22 => 15,
         MarketId::PancakeswapT22 => 15,

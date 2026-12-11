@@ -3,6 +3,7 @@ use solana_pubkey::Pubkey;
 pub const PROGRAM_ID: Pubkey = Pubkey::from_str_const("Prism8hsRo6Ww5jiN5Zeh3YDPLZHqHduCPSAV7JF7qv");
 
 pub(crate) const FLAG_ORDERED_ROUTE: u8 = 1 << 3;
+pub(crate) const FLAG_FIXED_AMOUNT: u8 = 1 << 4;
 pub(crate) const FLAG_FLASHLOAN: u8 = 1 << 0;
 pub(crate) const FLAG_FAIL_IF_NO_PROFIT: u8 = 1 << 1;
 
