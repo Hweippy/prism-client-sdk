@@ -59,7 +59,8 @@ pub struct FindArbParams {
     pub flashloan: bool,
     /// Fail when no profitable execution occurs; defaults to true.
     pub fail_if_no_profit: bool,
-    /// Use all supplied pools as an ordered 2..=5-hop route; defaults to false.
+    /// Use all supplied pools as an ordered 2..=5-hop route (up to 6 with `fixed_amount`);
+    /// defaults to false.
     /// Skips on-chain route discovery and candidate selection, but still optimizes
     /// the input amount and enforces profit checks. Prism validates pool connectivity
     /// and a simple cycle back to the base mint on-chain. Autosizing applies as for
@@ -97,7 +98,7 @@ pub struct FindArbParams {
     /// Non-base mint accounts for target/bridge tokens; required, nonempty, and unique by mint.
     pub route_mints: Vec<MintAccount>,
     /// Pool menu from which Prism selects a route; required and nonempty.
-    /// With `ordered_route`, supply exactly 2..=5 pools in execution order, forming
+    /// With `ordered_route`, supply 2..=5 pools (up to 6 with `fixed_amount`) in execution order, forming
     /// BASE -> ... -> BASE without repeated pools or intermediate mints.
     /// The SDK preserves this order; connectivity is checked by Prism on-chain.
     pub pools: Vec<MarketAccounts>,
@@ -152,7 +153,7 @@ pub enum BuildError {
     PoolCountOverflow(usize),
     #[error("missing pools")]
     MissingPools,
-    #[error("ordered route requires 2 to 5 pools ({0})")]
+    #[error("ordered route requires 2 to 5 pools, or up to 6 with a fixed amount ({0})")]
     InvalidOrderedRoutePoolCount(usize),
     #[error("fixed amount requires ordered_route and fail_if_no_profit")]
     FixedAmountRequiresOrderedRouteAndFloor,
@@ -191,7 +192,7 @@ pub enum BuildError {
 /// Builds a Prism arbitrage instruction using the FindArb wire format (discriminator 13).
 ///
 /// Set [`FindArbParams::ordered_route`] to encode flag bit 3 and use the supplied
-/// pool order. The SDK checks the 2..=5 pool count; it does not fetch pool state
+/// pool order. The SDK checks the pool count (2..=5, up to 6 with a fixed amount); it does not fetch pool state
 /// or validate route connectivity. Account slices and market IDs retain caller order.
 pub fn build_find_arb_instruction(params: FindArbParams) -> Result<Instruction, BuildError> {
     let fee_recipient_ata = prism_fee_recipient_ata(params.base.mint, params.base.token_program)?;
@@ -214,7 +215,8 @@ pub fn build_find_arb_instruction(params: FindArbParams) -> Result<Instruction, 
     if params.pools.is_empty() {
         return Err(BuildError::MissingPools);
     }
-    if params.ordered_route && !(2..=5).contains(&params.pools.len()) {
+    let max_pools = if params.fixed_amount.is_some() { 6 } else { 5 };
+    if params.ordered_route && !(2..=max_pools).contains(&params.pools.len()) {
         return Err(BuildError::InvalidOrderedRoutePoolCount(params.pools.len()));
     }
     if let Some(amount) = params.fixed_amount {

@@ -107,7 +107,7 @@ On routes of 3 to 5 hops, Prism also leaves out these bridge or middle legs: a p
 | `signer` | `Pubkey` | Required | Signer and owner of the supplied user token accounts. |
 | `base` | `MintAccount` | Required | Base mint, token program, and signer's base token account. |
 | `route_mints` | `Vec<MintAccount>` | Required | Nonempty list of unique non-base target/bridge mints and user token accounts. |
-| `pools` | `Vec<MarketAccounts>` | Required | Nonempty pool menu; with `ordered_route = true`, exactly 2–5 pools in execution order. |
+| `pools` | `Vec<MarketAccounts>` | Required | Nonempty pool menu; with `ordered_route = true`, 2–5 pools in execution order (up to 6 with `fixed_amount`). |
 | `flashloan` | `bool` | `true` | Borrow from Prism's base vault. Disable for USDT/USD1; flashloans support WSOL/USDC only. |
 | `ordered_route` | `bool` | `false` | Skip route discovery and candidate selection; validate and optimize the supplied route. Autosizing still applies. |
 | `fixed_amount` | `Option<u64>` | `None` | Run the ordered route at exactly this input, in base-mint atomic units: no discovery, no sizing, no quote. See [Fixed-amount routes](#fixed-amount-routes). |
@@ -258,7 +258,7 @@ let ix = build_find_arb_instruction(params)?;
 
 Prism uses every submitted pool in order, without route discovery or candidate selection. It validates a connected cycle from `base` back to `base`, with no repeated physical pools, repeated intermediate mints, or early return to base. Swap directions follow the connected mint path and must be supported by each adapter. `route_mints` order does not determine execution order.
 
-The SDK checks the 2–5 pool count and preserves pool account slices and market IDs in caller order. It does not fetch pool state or validate connectivity; those checks happen on-chain. Invalid routes fail. Valid routes still use input optimization and the usual profit checks, including `fail_if_no_profit` behavior.
+The SDK checks the pool count (2–5, up to 6 with `fixed_amount`) and preserves pool account slices and market IDs in caller order. It does not fetch pool state or validate connectivity; those checks happen on-chain. Invalid routes fail. Valid routes still use input optimization and the usual profit checks, including `fail_if_no_profit` behavior.
 
 Unordered menus reach the same hop counts; an ordered route skips discovery and candidate selection. Sizing is the same as for an unordered menu: a nonzero `prism_cu_budget` autosizes the walk, and `None` or `Some(0)` runs the manual walk with `max_dynamic_walk_steps` as the route's total step horizon. A route whose order earns no profit, or that contains a pool Prism cannot trade (see [Pools Prism Leaves Out](#pools-prism-leaves-out)), reads as no profit rather than an error. Account, transaction-size, and compute limits still apply; a supported hop count alone does not guarantee a transaction fits.
 
@@ -279,6 +279,7 @@ Prism checks the accounts and the route as for an ordered route, then swaps `fix
 Rules:
 
 - `ordered_route` and `fail_if_no_profit` must both be true, and the amount nonzero.
+- 2 to 6 pools: one more than a sized ordered route takes. No pool twice, and no intermediate mint twice.
 - Any market. Prism checks no market list on this path: the accounts are the caller's, and a wrong account fails inside the DEX or at the profit check. Prism's fixed-amount tests cover Raydium V4 (0), Raydium CP (1), Raydium CLMM (2, 10), Orca Whirlpool (3, 12), Meteora DAMM v2 (5), PancakeSwap (8, 11), Meteora DLMM (9), Manifest (17), Pump AMM v2 (30), Meteora DLMM Pro (31), BisonFi through DFlow (34) and the Token Swap family (39 to 41).
 - The pool account slices are the same as for any route. The caller picks bin and tick arrays that cover the amount: Prism does not cut the input to the liquidity of the accounts sent, so a swap that needs more fails inside the DEX and the transaction reverts. For Meteora DLMM, send the first live bin array in the swap's direction from the active bin and the next ones the amount reaches (three slots). For DLMM Pro, send the current tick array and the next ones in the swap's direction.
 - No rebate is claimed for the caller. On a Meteora DLMM leg, `host_fee_in` is forwarded as sent, so the caller's own token account on the pool's fee side receives the host share.
@@ -333,7 +334,7 @@ bit 4: fixed_amount (0x10), run the ordered route at the supplied input; needs b
 bits 5–7: reserved, must be zero
 ```
 
-`num_mints` must be non-zero. The route mint list must not contain the base mint and must not contain duplicate mint pubkeys. Ordered routes require 2–5 pools. For unordered menus, the SDK does not check Prism's internal safety caps: at most 16 route mints, 16 pools, and 8 Meteora DLMM pools per instruction. Real transactions hit the 64-account limit first.
+`num_mints` must be non-zero. The route mint list must not contain the base mint and must not contain duplicate mint pubkeys. Ordered routes require 2–5 pools, or up to 6 with `fixed_amount`. For unordered menus, the SDK does not check Prism's internal safety caps: at most 16 route mints, 16 pools, and 8 Meteora DLMM pools per instruction. Real transactions hit the 64-account limit first.
 
 ## Settlement Accounts
 
@@ -1312,7 +1313,7 @@ Instruction, account, and pool layout errors:
 - `Custom(1005)` / `0x3ed` / `MarketTokenProgramVariantMismatch`: a market ID selects the SPL Token or Token-2022 variant that does not match the pool's mints. The SDK's automatic variant selection avoids it when the supplied token programs are correct.
 - `Custom(1006)` / `0x3ee` / `TooManyDlmmPools`: more than 8 Meteora DLMM pools in one instruction.
 - `Custom(1008)` / `0x3f0` / `InvalidExtraFeeBps`: the enabled extra fee rate is outside `1..=8999`.
-- `Custom(1009)` / `0x3f1` / `InvalidOrderedRoute`: an ordered route is not 2 to 5 distinct pools forming a connected cycle from `base` back to `base` without a repeated intermediate mint.
+- `Custom(1009)` / `0x3f1` / `InvalidOrderedRoute`: an ordered route is not 2 to 5 distinct pools (up to 6 with `fixed_amount`) forming a connected cycle from `base` back to `base` without a repeated intermediate mint.
 - `Custom(1010)` / `0x3f2` / `InvalidFixedAmountRoute`: a fixed-amount route has a zero amount or a market outside the fixed-amount list. A fixed amount without `ordered_route` or `fail_if_no_profit` fails with 1001.
 
 - `Custom(2000)` / `0x7d0` / `NotEnoughAccounts`: the account list is shorter than the declared market layouts require.
@@ -1353,7 +1354,7 @@ Arb outcome and execution errors:
 | `BaseMintInRouteMints(pubkey)` | A route mint entry repeats `base.mint`. | The base mint is already represented by `FindArbParams.base`; remove it from `route_mints`. |
 | `DuplicateRouteMint(pubkey)` | The same route mint appears more than once. | Deduplicate by mint pubkey and keep the matching token program plus user ATA in the remaining `MintAccount`. |
 | `MissingPools` | `pools` is empty. | Add at least one `MarketAccounts` variant. The SDK does not infer pools from mints or route intent. |
-| `InvalidOrderedRoutePoolCount(count)` | `ordered_route` is true and a nonempty pool list has fewer than 2 or more than 5 entries. | Submit exactly 2–5 pools in route order. |
+| `InvalidOrderedRoutePoolCount(count)` | `ordered_route` is true and a nonempty pool list has fewer than 2 entries or more than 5 (6 with `fixed_amount`). | Submit 2–5 pools in route order, or up to 6 with `fixed_amount`. |
 | `FixedAmountRequiresOrderedRouteAndFloor` | `fixed_amount` is set without `ordered_route` or without `fail_if_no_profit`. | Set both; a fixed amount is an ordered route under the mandatory profit floor. |
 | `ZeroFixedAmount` | `fixed_amount` is `Some(0)`. | Send a nonzero input amount. |
 | `PoolCountOverflow(count)` | `pools.len()` does not fit the `u8` count field in the instruction data. | This is the wire-format ceiling, not a routing-size recommendation. Real transactions should hit account, byte, or compute budgets first. |
