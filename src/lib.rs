@@ -63,7 +63,7 @@ pub struct FindArbParams {
     /// defaults to false.
     /// Skips on-chain route discovery and candidate selection, but still optimizes
     /// the input amount and enforces profit checks. Prism validates pool connectivity
-    /// and a simple cycle back to the base mint on-chain. Autosizing applies as for
+    /// from the base mint back to it on-chain; a pool or a mint can come again. Autosizing applies as for
     /// an unordered menu.
     pub ordered_route: bool,
     /// Run the ordered route at exactly this input amount, in `base.mint` atomic units;
@@ -99,7 +99,7 @@ pub struct FindArbParams {
     pub route_mints: Vec<MintAccount>,
     /// Pool menu from which Prism selects a route; required and nonempty.
     /// With `ordered_route`, supply 2..=5 pools (up to 6 with `fixed_amount`) in execution order, forming
-    /// BASE -> ... -> BASE without repeated pools or intermediate mints.
+    /// BASE -> ... -> BASE; a pool or a mint can come again.
     /// The SDK preserves this order; connectivity is checked by Prism on-chain.
     pub pools: Vec<MarketAccounts>,
 }

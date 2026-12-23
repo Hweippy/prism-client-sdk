@@ -256,7 +256,7 @@ params.ordered_route = true;
 let ix = build_find_arb_instruction(params)?;
 ```
 
-Prism uses every submitted pool in order, without route discovery or candidate selection. It validates a connected cycle from `base` back to `base`, with no repeated physical pools, repeated intermediate mints, or early return to base. Swap directions follow the connected mint path and must be supported by each adapter. `route_mints` order does not determine execution order.
+Prism uses every submitted pool in order, without route discovery or candidate selection. It validates that each leg starts at the mint the previous one ends at, from `base` back to `base`. The order is yours: a pool, an intermediate mint or `base` can come again (list each mint once in `route_mints`). On a sized route every leg is quoted on the state before the route, so a pool used twice gets an input that is not the best one, or no trade; use `fixed_amount` for those. Swap directions follow the connected mint path and must be supported by each adapter. `route_mints` order does not determine execution order.
 
 The SDK checks the pool count (2–5, up to 6 with `fixed_amount`) and preserves pool account slices and market IDs in caller order. It does not fetch pool state or validate connectivity; those checks happen on-chain. Invalid routes fail. Valid routes still use input optimization and the usual profit checks, including `fail_if_no_profit` behavior.
 
@@ -279,7 +279,7 @@ Prism checks the accounts and the route as for an ordered route, then swaps `fix
 Rules:
 
 - `ordered_route` and `fail_if_no_profit` must both be true, and the amount nonzero.
-- 2 to 6 pools: one more than a sized ordered route takes. No pool twice, and no intermediate mint twice.
+- 2 to 6 pools: one more than a sized ordered route takes.
 - Any market. Prism checks no market list on this path: the accounts are the caller's, and a wrong account fails inside the DEX or at the profit check. Prism's fixed-amount tests cover Raydium V4 (0), Raydium CP (1), Raydium CLMM (2, 10), Orca Whirlpool (3, 12), Meteora DAMM v2 (5), PancakeSwap (8, 11), Meteora DLMM (9), Manifest (17), Pump AMM v2 (30), Meteora DLMM Pro (31), BisonFi through DFlow (34) and the Token Swap family (39 to 41).
 - The pool account slices are the same as for any route. The caller picks bin and tick arrays that cover the amount: Prism does not cut the input to the liquidity of the accounts sent, so a swap that needs more fails inside the DEX and the transaction reverts. For Meteora DLMM, send the first live bin array in the swap's direction from the active bin and the next ones the amount reaches (three slots). For DLMM Pro, send the current tick array and the next ones in the swap's direction.
 - No rebate is claimed for the caller. On a Meteora DLMM leg, `host_fee_in` is forwarded as sent, so the caller's own token account on the pool's fee side receives the host share.
@@ -1313,7 +1313,7 @@ Instruction, account, and pool layout errors:
 - `Custom(1005)` / `0x3ed` / `MarketTokenProgramVariantMismatch`: a market ID selects the SPL Token or Token-2022 variant that does not match the pool's mints. The SDK's automatic variant selection avoids it when the supplied token programs are correct.
 - `Custom(1006)` / `0x3ee` / `TooManyDlmmPools`: more than 8 Meteora DLMM pools in one instruction.
 - `Custom(1008)` / `0x3f0` / `InvalidExtraFeeBps`: the enabled extra fee rate is outside `1..=8999`.
-- `Custom(1009)` / `0x3f1` / `InvalidOrderedRoute`: an ordered route is not 2 to 5 distinct pools (up to 6 with `fixed_amount`) forming a connected cycle from `base` back to `base` without a repeated intermediate mint.
+- `Custom(1009)` / `0x3f1` / `InvalidOrderedRoute`: an ordered route is not 2 to 5 pools (up to 6 with `fixed_amount`) connected in order from `base` back to `base`.
 - `Custom(1010)` / `0x3f2` / `InvalidFixedAmountRoute`: a fixed-amount route has a zero amount or a market outside the fixed-amount list. A fixed amount without `ordered_route` or `fail_if_no_profit` fails with 1001.
 
 - `Custom(2000)` / `0x7d0` / `NotEnoughAccounts`: the account list is shorter than the declared market layouts require.
