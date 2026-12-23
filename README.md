@@ -85,7 +85,7 @@ In an unordered menu, Prism leaves out a pool it cannot trade or price exactly a
 - a CLMM or Whirlpool pool with no initialized tick array in the swap direction, or a stale tick-array window;
 - a Meteora DLMM Pro pool with swaps disabled, with an extension other than liquidity mining (such as activation access), with an initialized bitmap extension at a tick spacing under 7, or with range liquidity of 2^64 or more. `MeteoraDlmmProPool::accounts` refuses these before building;
 - an Archer market that is paused, closed or frozen, that charges a positive maker fee or pays a maker rebate over its taker fee, or whose lot sizes break the program's lot-tick invariant. `ArcherMarket::accounts` refuses these before building;
-- a Hylo pair outside the six levercoin pairs Prism trades (`hylo::TRADED_PAIRS`), a hyUSD (stablecoin) slice, and a pair closed both ways (a pause, a stale oracle or harvest, Depeg, an exo mint past its market cap with its redeem closed);
+- a Hylo pair outside the five levercoin pairs Prism trades (`hylo::TRADED_PAIRS`), a hyUSD (stablecoin) slice, and a pair closed both ways (a pause, a stale oracle or harvest, Depeg, an exo mint past its market cap with its redeem closed);
 - a Token-2022 mint with an active transfer hook, `NonTransferable`, a paused mint, or an unsupported extension;
 - a Token-2022 mint with an active transfer fee, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Raydium CLMM Token-2022, Orca Whirlpool Token-2022, Manifest, and Pumpfun AMM v2 on its quote mint, where Prism prices the fee. A pool on another market that touches a fee mint is left out too;
 - a Pumpfun AMM market 7 pool without cashback (use market 30), or a market 7 pool quoted in another mint than WSOL without its cashback account;
@@ -794,11 +794,11 @@ Not visible in the pool account, so not checked by the SDK: Prism also leaves ou
 
 ### Hylo (market 32)
 
-Use `MarketAccounts::Hylo(markets::hylo::HyloAccounts { ... })` for market **32** and its **13-account** layout: a levercoin pair of the Hylo exchange. Side A is the collateral, side B its levercoin; A to B mints the levercoin and B to A redeems it, both at an oracle price. Prism trades the six pairs of `hylo::TRADED_PAIRS`: the LST pairs jitoSOL and hyloSOL (levercoin xSOL, the SOL/USD feed) and the exo pairs cbBTC, ZEC, ONyc and HYPE (each its own levercoin and feed). Every mint of these pairs is an SPL Token mint. An older Prism build rejects the ID with `Custom(1004)`.
+Use `MarketAccounts::Hylo(markets::hylo::HyloAccounts { ... })` for market **32** and its **13-account** layout: a levercoin pair of the Hylo exchange. Side A is the collateral, side B its levercoin; A to B mints the levercoin and B to A redeems it, both at an oracle price. Prism trades the five pairs of `hylo::TRADED_PAIRS`: the LST pair jitoSOL (levercoin xSOL, the SOL/USD feed; Hylo refuses the other LSTs) and the exo pairs cbBTC, ZEC, ONyc and HYPE (each its own levercoin and feed). Every mint of these pairs is an SPL Token mint. An older Prism build rejects the ID with `Custom(1004)`.
 
 ```text
 0  W*  hylo                               SDK constant; PDA ["hylo"]; writable for an LST pair, read-only for an exo pair
-1      pair state                         derived; PDA ["lst_header", mint] or ["exo_pair", mint]
+1  W*  pair state                         derived; PDA ["lst_header", mint] or ["exo_pair", mint]; writable for an exo pair, read-only for an LST pair
 2  W   collateral vault                   derived; ATA of the vault authority for the collateral mint
 3  W   fee vault                          derived; ATA of the fee authority for the collateral mint
 4      collateral mint                    caller
@@ -812,7 +812,7 @@ Use `MarketAccounts::Hylo(markets::hylo::HyloAccounts { ... })` for market **32*
 12     Hylo exchange program              SDK constant
 ```
 
-`derived` fields are struct fields that `HyloAccounts::lst` and `HyloAccounts::exo` fill in. Only an LST mint or redeem writes the `hylo` account, and no swap writes the pair state, so the SDK locks neither when the swap does not write it.
+`derived` fields are struct fields that `HyloAccounts::lst` and `HyloAccounts::exo` fill in. An LST mint or redeem writes the `hylo` account, an exo one writes the pair state: the SDK passes that one writable and the other read-only. A read-only exo pair state fails the transaction.
 
 ```rust
 use prism_client_sdk::markets::{hylo::{HyloAccounts, HyloExoPair, JITOSOL_MINT}, MarketAccounts};

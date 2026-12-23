@@ -1,9 +1,9 @@
 //! Hylo exchange, market ID 32: the levercoin pairs.
 //!
 //! A pair trades a collateral (side A) against its levercoin (side B) at an
-//! oracle price: side A to B mints the levercoin, B to A redeems it. An LST
-//! pair (jitoSOL, hyloSOL) has the xSOL levercoin and the SOL/USD feed; an exo
-//! pair (cbBTC, ZEC, ONyc, HYPE) has its own levercoin and feed.
+//! oracle price: side A to B mints the levercoin, B to A redeems it. The LST
+//! pair (jitoSOL) has the xSOL levercoin and the SOL/USD feed; an exo pair
+//! (cbBTC, ZEC, ONyc, HYPE) has its own levercoin and feed.
 //!
 //! Every account of the slot is a program address, an associated token
 //! account, or a key held by the `Hylo` account or the exo pair account, so
@@ -32,16 +32,16 @@ pub const XSOL_MINT: Pubkey = Pubkey::from_str_const("4sWNB8zGWHkh6UnmwiEtzNxL4X
 pub const SOL_USD_FEED: Pubkey = Pubkey::from_str_const("7AviUf9nL62mcxNbQGKm4nKDQnPjswo6c5MX4D57HmyE");
 
 pub const JITOSOL_MINT: Pubkey = Pubkey::from_str_const("J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn");
-pub const HYLOSOL_MINT: Pubkey = Pubkey::from_str_const("hy1oXYgrBW6PVcJ4s6s2FKavRdwgWTXdfE69AxT7kPT");
 pub const CBBTC_MINT: Pubkey = Pubkey::from_str_const("cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij");
 pub const ZEC_MINT: Pubkey = Pubkey::from_str_const("A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS");
 pub const ONYC_MINT: Pubkey = Pubkey::from_str_const("5Y8NV33Vv7WbnLfq3zBcKSdYPrk7g2KoiQoe7M2tcxp5");
 pub const HYPE_MINT: Pubkey = Pubkey::from_str_const("98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g");
 
-/// The collateral mints of the pairs Prism trades, with their class.
-pub const TRADED_PAIRS: [(Pubkey, HyloPairKind); 6] = [
+/// The collateral mints of the pairs Prism trades, with their class. Hylo's
+/// levercoin instructions refuse every LST but jitoSOL (error 2012), so
+/// hyloSOL is not one.
+pub const TRADED_PAIRS: [(Pubkey, HyloPairKind); 5] = [
     (JITOSOL_MINT, HyloPairKind::Lst),
-    (HYLOSOL_MINT, HyloPairKind::Lst),
     (CBBTC_MINT, HyloPairKind::Exo),
     (ZEC_MINT, HyloPairKind::Exo),
     (ONYC_MINT, HyloPairKind::Exo),
@@ -100,7 +100,7 @@ pub struct HyloAccounts {
 }
 
 impl HyloAccounts {
-    /// The slot of the LST pair of `collateral_mint` (jitoSOL, hyloSOL).
+    /// The slot of the LST pair of `collateral_mint` (jitoSOL).
     pub fn lst(collateral_mint: Pubkey) -> Result<Self, BuildError> {
         Self::derive(HyloPairKind::Lst, collateral_mint, XSOL_MINT, SOL_USD_FEED)
     }
@@ -206,13 +206,19 @@ fn read_pubkey(data: &[u8], offset: usize) -> Result<Pubkey, BuildError> {
 
 /// The `Hylo` account is written only by an LST mint (its total SOL cache);
 /// an exo slot passes it read-only so it does not write-lock the exchange's
-/// global account. No swap writes the pair state.
+/// global account. An exo swap writes its pair state (the volume limits), so a
+/// read-only one fails the transaction (error 2000); an LST swap does not.
 pub(super) fn append(out: &mut Vec<AccountMeta>, accounts: HyloAccounts) {
     match accounts.kind {
-        HyloPairKind::Lst => push_w(out, HYLO),
-        HyloPairKind::Exo => push_ro(out, HYLO),
+        HyloPairKind::Lst => {
+            push_w(out, HYLO);
+            push_ro(out, accounts.pair_state);
+        }
+        HyloPairKind::Exo => {
+            push_ro(out, HYLO);
+            push_w(out, accounts.pair_state);
+        }
     }
-    push_ro(out, accounts.pair_state);
     push_w(out, accounts.collateral_vault);
     push_w(out, accounts.fee_vault);
     push_ro(out, accounts.collateral_mint);
