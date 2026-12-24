@@ -53,6 +53,7 @@ pub enum MarketId {
     SplTokenSwap = 39,
     OrcaTokenSwapV1 = 40,
     OrcaTokenSwapV2 = 41,
+    PumpfunCurve = 42,
     Pancakeswap = 8,
     MeteoraDlmm = 9,
     RaydiumClmmT22 = 10,
@@ -110,6 +111,7 @@ impl MarketId {
             Self::SplTokenSwap => "SplTokenSwap",
             Self::OrcaTokenSwapV1 => "OrcaTokenSwapV1",
             Self::OrcaTokenSwapV2 => "OrcaTokenSwapV2",
+            Self::PumpfunCurve => "PumpfunCurve",
             Self::Pancakeswap => "Pancakeswap",
             Self::RaydiumClmmT22 => "RaydiumClmmT22",
             Self::PancakeswapT22 => "PancakeswapT22",
@@ -158,6 +160,7 @@ impl TryFrom<u8> for MarketId {
             39 => Ok(Self::SplTokenSwap),
             40 => Ok(Self::OrcaTokenSwapV1),
             41 => Ok(Self::OrcaTokenSwapV2),
+            42 => Ok(Self::PumpfunCurve),
             8 => Ok(Self::Pancakeswap),
             9 => Ok(Self::MeteoraDlmm),
             10 => Ok(Self::RaydiumClmmT22),
@@ -216,6 +219,8 @@ pub enum MarketAccounts {
     OrcaTokenSwapV1(token_swap::TokenSwapAccounts),
     /// Orca Token Swap v2 (market 41).
     OrcaTokenSwapV2(token_swap::TokenSwapAccounts),
+    /// Pump's bonding curve (market 42): fixed-amount routes only.
+    PumpfunCurve(pumpfun::PumpfunCurveAccounts),
     Pancakeswap(pancakeswap::PancakeswapAccounts),
     #[deprecated(
         note = "use MeteoraDlmm; this alias emits wire ID 9 and the Swap2 layout"
@@ -336,6 +341,7 @@ impl MarketAccounts {
             Self::SplTokenSwap(_) => MarketId::SplTokenSwap,
             Self::OrcaTokenSwapV1(_) => MarketId::OrcaTokenSwapV1,
             Self::OrcaTokenSwapV2(_) => MarketId::OrcaTokenSwapV2,
+            Self::PumpfunCurve(_) => MarketId::PumpfunCurve,
             // Every levercoin pair is SPL Token; the slice carries the program.
             Self::Hylo(_) => MarketId::Hylo,
             Self::Pancakeswap(accounts) => paired_market_id(
@@ -437,6 +443,7 @@ impl MarketAccounts {
             Self::SplTokenSwap(accounts) => token_swap::append(out, accounts, token_swap::SPL_TOKEN_SWAP),
             Self::OrcaTokenSwapV1(accounts) => token_swap::append(out, accounts, token_swap::ORCA_TOKEN_SWAP_V1),
             Self::OrcaTokenSwapV2(accounts) => token_swap::append(out, accounts, token_swap::ORCA_TOKEN_SWAP_V2),
+            Self::PumpfunCurve(accounts) => pumpfun::append_curve(out, accounts),
             Self::Hylo(accounts) => hylo::append(out, accounts),
             Self::Pancakeswap(accounts) => {
                 if market_id == MarketId::PancakeswapT22 {
@@ -520,6 +527,7 @@ fn account_count_for_market(market_id: MarketId) -> usize {
         MarketId::Denali => 9,
         MarketId::Deriverse => 13,
         MarketId::SplTokenSwap | MarketId::OrcaTokenSwapV1 | MarketId::OrcaTokenSwapV2 => 7,
+        MarketId::PumpfunCurve => 17,
         MarketId::Pancakeswap => 11,
         MarketId::RaydiumClmmT22 => 15,
         MarketId::PancakeswapT22 => 15,

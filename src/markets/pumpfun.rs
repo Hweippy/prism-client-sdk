@@ -15,6 +15,25 @@ pub(crate) const PUMPFUN_GLOBAL_ACCUMULATOR: Pubkey =
 pub(crate) const PUMPFUN_FEE_CONFIG: Pubkey = Pubkey::from_str_const("5PHirr8joyTMp9JMm6nW7hNDVyEYdkzDqazxPD7RaTjx");
 pub(crate) const PUMPFUN_FEE_PROGRAM: Pubkey = Pubkey::from_str_const("pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ");
 
+/// Pump's bonding curve program (market 42).
+pub const PUMPFUN_CURVE: Pubkey = Pubkey::from_str_const("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
+pub(crate) const PUMPFUN_CURVE_GLOBAL: Pubkey = Pubkey::from_str_const("4wTV1YmiEkRvAtNtsSGPtUrqRYQMe5SKy2uB4Jjaxnjf");
+pub(crate) const PUMPFUN_CURVE_FEE_CONFIG: Pubkey =
+    Pubkey::from_str_const("8Wf5TiAheLUqBrKXeYg2JtAFFMWtKdG2BSFgqUcPVwTt");
+pub(crate) const PUMPFUN_CURVE_EVENT_AUTHORITY: Pubkey =
+    Pubkey::from_str_const("Ce6TQqeHC9p8KetsN6JsjHK7UTZk7nasjjnr7XxXp9F1");
+
+/// The curve of a coin: PDA `["bonding-curve", mint]`.
+pub fn curve_address(base_mint: Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[b"bonding-curve", base_mint.as_ref()], &PUMPFUN_CURVE).0
+}
+
+/// A trader's volume account on the curve program: PDA `["user_volume_accumulator", user]`. It is
+/// not PumpSwap's.
+pub fn curve_user_volume_accumulator(user: Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[b"user_volume_accumulator", user.as_ref()], &PUMPFUN_CURVE).0
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PumpfunAmmAccounts {
     pub pool: Pubkey,
@@ -60,6 +79,37 @@ pub struct PumpfunAmmV2Accounts {
     pub quote_token_program: Pubkey,
     pub user_volume_accumulator: Pubkey,
     /// The buyback recipient's quote-token ATA, not the recipient wallet.
+    pub buyback_fee_recipient: Pubkey,
+}
+
+/// Pump's bonding curve, V3 trade layout (market ID 42, 17 accounts), for a coin that has not
+/// moved to PumpSwap yet. Fixed-amount routes only (`FindArbParams.fixed_amount`).
+///
+/// `user` must equal `FindArbParams.signer`. The user token accounts must match the mint records
+/// in `FindArbParams.base` or `route_mints`, in base/quote order for either swap direction. On a
+/// curve quoted in SOL the quote mint is WSOL's and the quote account the signer's WSOL account:
+/// Prism unwraps and wraps around the swap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PumpfunCurveAccounts {
+    /// `curve_address(base_mint)`.
+    pub bonding_curve: Pubkey,
+    pub user: Pubkey,
+    pub base_mint: Pubkey,
+    /// WSOL's mint when the curve's quote mint (data offset 83) is all zeros.
+    pub quote_mint: Pubkey,
+    pub user_base_token_account: Pubkey,
+    pub user_quote_token_account: Pubkey,
+    /// The curve's ATA of the coin.
+    pub curve_base_vault: Pubkey,
+    /// The curve's ATA of the quote mint. The program checks the address on a SOL curve too,
+    /// where the account need not exist.
+    pub curve_quote_vault: Pubkey,
+    pub base_token_program: Pubkey,
+    pub quote_token_program: Pubkey,
+    /// `curve_user_volume_accumulator(user)`.
+    pub user_volume_accumulator: Pubkey,
+    /// The buyback recipient's wallet on a SOL curve; on a token curve its ATA of the quote mint,
+    /// which must exist.
     pub buyback_fee_recipient: Pubkey,
 }
 
@@ -113,4 +163,24 @@ pub(super) fn append_amm_v2(out: &mut Vec<AccountMeta>, accounts: PumpfunAmmV2Ac
     push_w(out, accounts.buyback_fee_recipient);
     push_ro(out, PUMPFUN_EVENT_AUTHORITY);
     push_ro(out, PUMPFUN_AMM);
+}
+
+pub(super) fn append_curve(out: &mut Vec<AccountMeta>, accounts: PumpfunCurveAccounts) {
+    push_ro(out, PUMPFUN_CURVE_GLOBAL);
+    push_ro(out, accounts.base_mint);
+    push_ro(out, accounts.quote_mint);
+    push_ro(out, accounts.base_token_program);
+    push_ro(out, accounts.quote_token_program);
+    push_w(out, accounts.bonding_curve);
+    push_w(out, accounts.curve_base_vault);
+    push_w(out, accounts.curve_quote_vault);
+    push_w(out, accounts.user);
+    push_w(out, accounts.user_base_token_account);
+    push_w(out, accounts.user_quote_token_account);
+    push_w(out, accounts.user_volume_accumulator);
+    push_ro(out, PUMPFUN_CURVE_FEE_CONFIG);
+    push_w(out, accounts.buyback_fee_recipient);
+    push_ro(out, SYSTEM_PROGRAM);
+    push_ro(out, PUMPFUN_CURVE_EVENT_AUTHORITY);
+    push_ro(out, PUMPFUN_CURVE);
 }

@@ -48,6 +48,7 @@ This crate is intentionally narrow. Callers must provide every account pubkey fr
 | [Meteora DLMM Pro](#meteora-dlmm-pro-market-31) | [`dPro1D5wiqnGMH8vMDG23jh35btTHoWdyqXjqkqxe8n`](https://solscan.io/account/dPro1D5wiqnGMH8vMDG23jh35btTHoWdyqXjqkqxe8n) |
 | [Hylo](#hylo-market-32) | [`HYEXCHtHkBagdStcJCp3xbbb9B7sdMdWXFNj6mdsG4hn`](https://solscan.io/account/HYEXCHtHkBagdStcJCp3xbbb9B7sdMdWXFNj6mdsG4hn) |
 | [Archer](#archer-market-33) | [`Archer8kgiavM61GyusMzaaS2ft5sALtNsD1HxkUPMhy`](https://solscan.io/account/Archer8kgiavM61GyusMzaaS2ft5sALtNsD1HxkUPMhy) |
+| [Pump bonding curve](#pump-bonding-curve-market-42) (fixed-amount routes only) | [`6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P`](https://solscan.io/account/6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P) |
 | Pumpfun AMM ([v1](#pumpfun-amm), [v2](#pumpfun-amm-v2)) | [`pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA`](https://solscan.io/account/pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA) |
 | [PancakeSwap](#clmm-base) | [`HpNfyc2Saw7RKkQd8nEL4khUcuPhQ7WwY1B2qjx8jxFq`](https://solscan.io/account/HpNfyc2Saw7RKkQd8nEL4khUcuPhQ7WwY1B2qjx8jxFq) |
 | [Byreal](#clmm-base) | [`REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2`](https://solscan.io/account/REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2) |
@@ -88,6 +89,7 @@ In an unordered menu, Prism leaves out a pool it cannot trade or price exactly a
 - a Hylo pair outside the five levercoin pairs Prism trades (`hylo::TRADED_PAIRS`), a hyUSD (stablecoin) slice, and a pair closed both ways (a pause, a stale oracle or harvest, Depeg, an exo mint past its market cap with its redeem closed);
 - a Token-2022 mint with an active transfer hook, `NonTransferable`, a paused mint, or an unsupported extension;
 - a Token-2022 mint with an active transfer fee, except on Raydium CP, Meteora DAMM v2, Meteora DLMM, Raydium CLMM Token-2022, Orca Whirlpool Token-2022, Manifest, and Pumpfun AMM v2 on its quote mint, where Prism prices the fee. A pool on another market that touches a fee mint is left out too;
+- a Pump bonding curve (market 42), which only a fixed-amount route trades;
 - a Pumpfun AMM market 7 pool without cashback (use market 30), or a market 7 pool quoted in another mint than WSOL without its cashback account;
 - a HumidiFi pool when the same instruction also names Tessera or BisonFi (market 24 or 34), since HumidiFi then prices the swap differently;
 - a BisonFi pool with a Token-2022 mint, on either market;
@@ -280,7 +282,7 @@ Rules:
 
 - `ordered_route` and `fail_if_no_profit` must both be true, and the amount nonzero.
 - 2 to 6 pools: one more than a sized ordered route takes.
-- Any market. Prism checks no market list on this path: the accounts are the caller's, and a wrong account fails inside the DEX or at the profit check. Prism's fixed-amount tests cover Raydium V4 (0), Raydium CP (1), Raydium CLMM (2, 10), Orca Whirlpool (3, 12), Meteora DAMM v2 (5), PancakeSwap (8, 11), Meteora DLMM (9), Manifest (17), Pump AMM v2 (30), Meteora DLMM Pro (31), BisonFi through DFlow (34) and the Token Swap family (39 to 41).
+- Any market. Prism checks no market list on this path: the accounts are the caller's, and a wrong account fails inside the DEX or at the profit check. Prism's fixed-amount tests cover Raydium V4 (0), Raydium CP (1), Raydium CLMM (2, 10), Orca Whirlpool (3, 12), Meteora DAMM v2 (5), PancakeSwap (8, 11), Meteora DLMM (9), Manifest (17), Pump AMM v2 (30), Meteora DLMM Pro (31), BisonFi through DFlow (34), the Token Swap family (39 to 41) and Pump's bonding curve (42).
 - The pool account slices are the same as for any route. The caller picks bin and tick arrays that cover the amount: Prism does not cut the input to the liquidity of the accounts sent, so a swap that needs more fails inside the DEX and the transaction reverts. For Meteora DLMM, send the first live bin array in the swap's direction from the active bin and the next ones the amount reaches (three slots). For DLMM Pro, send the current tick array and the next ones in the swap's direction.
 - No rebate is claimed for the caller. On a Meteora DLMM leg, `host_fee_in` is forwarded as sent, so the caller's own token account on the pool's fee side receives the host share.
 
@@ -475,6 +477,7 @@ user ATA                 writable
 39 SplTokenSwap
 40 OrcaTokenSwapV1
 41 OrcaTokenSwapV2
+42 PumpfunCurve
 ```
 
 These are wire IDs emitted by this SDK. IDs 4 and 27 are not supported: `MarketId::try_from` returns `UnsupportedMarketId` for both. Legacy DLMM wire ID 4 is intentionally not exposed: `MeteoraDlmm` always emits wire ID 9 and the 16-account `swap2` layout, including for SPL/SPL pools. The deprecated `MarketAccounts::MeteoraDlmmT22` and `MarketId::MeteoraDlmmT22` names remain source aliases for the same wire ID 9 and layout; they do not emit ID 4.
@@ -1277,6 +1280,36 @@ Use `MarketAccounts::SplTokenSwap`, `MarketAccounts::OrcaTokenSwapV1` or `Market
 The authority is a program address with the pool's own nonce, not a PDA search: derive it with `create_program_address`. The swap mints the owner fee as LP tokens into the fee account; on Orca v1 the fee rate is zero and the fee account of some pools is closed on chain, and the swap still works with the closed key. Both mints must be SPL Token; Prism reads the token programs from the instruction prefix.
 
 Prism trades a constant-product pool on every route: as a direct pool, a bridge or any leg of a 3- to 5-hop route, sized or ordered, both directions. It also trades the stable and constant price pools whose form it knows on each program: constant price on SPL Token Swap and Orca v1, stable on Orca v1, and stable on Orca v2 without an owner fee. A sized route skips such a pool past Prism's range: a price above 2^32, an amplification above 1,000, a stable pool's vaults under 2^16, at 2^52 or more, or more than 2^12 apart, and an LP supply at 2^63 or more when the pool charges an owner fee. A stable swap costs more than a constant-product one: Prism budgets about 55,000 (Orca v1) or 67,000 (Orca v2) compute units plus 7,000 to 8,700 per round of the curve's invariant, and about 35,000 more with Orca v1's owner fee; each stable quote of the sized walk costs 12,000 to 15,000. A route with a stable leg needs a larger compute limit (400,000 or more lets the walk reach the best size on most pools). On a sized route Prism also skips another curve (the offset curve, Orca v2's constant price, an Orca v2 stable pool with an owner fee), a pool with a Token-2022 vault, a pool that charges an owner fee while its fee account is closed (the swap would fail), and a pool whose trade and owner fees together pass 1% (no live constant-product pool charges more than 0.3%); an ordered sized route with such a pool fails with `Custom(3012)`. The fixed-amount route reads no pool and takes every curve. The swap may take a few atoms less than the input, since the curve rounds the output's reserve up and then cuts the input back to the least amount that reaches it; the atoms left stay in the signer's account. A swap costs about 15,000 to 28,000 compute units without an owner fee (Orca v1's pools) and about 35,000 to 66,000 with one (most SPL Token Swap and Orca v2 pools), more on larger reserves and, with an owner fee, on larger inputs, so a route with such a leg needs a larger compute limit than one on a cheaper market.
+
+### Pump bonding curve (market 42)
+
+Use `MarketAccounts::PumpfunCurve(markets::pumpfun::PumpfunCurveAccounts { ... })` for market **42** and its **17-account** layout: a Pump coin before its PumpSwap pool exists. **Fixed-amount routes only** (`fixed_amount`): an unordered menu leaves the curve out, and a sized ordered route through one reads as no profit. An older Prism build rejects the ID with `Custom(1004)`.
+
+```text
+0      global                             SDK constant
+1      base mint (the coin)               caller
+2      quote mint                         caller; WSOL's mint on a SOL curve
+3      base token program                 caller
+4      quote token program                caller
+5  W   bonding curve                      caller; `curve_address(base_mint)`
+6  W   curve base vault                   caller; the curve's ATA of the coin
+7  W   curve quote vault                  caller; the curve's ATA of the quote mint (address checked, need not exist on a SOL curve)
+8  W   user                               caller; must equal `FindArbParams.signer`
+9  W   user base token account            caller
+10 W   user quote token account           caller
+11 W   user volume accumulator            caller; `curve_user_volume_accumulator(user)`
+12     fee config                         SDK constant
+13 W   buyback fee recipient              caller; see below
+14     system program                     SDK constant
+15     event authority                    SDK constant
+16     bonding curve program              SDK constant
+```
+
+The curve's data holds its quote mint at offset 83: all zeros is SOL, any other key is a token, which can be another coin. The data does not name the coin itself: derive the curve from the mint. The buyback fee recipient is one of the eight wallets the program's global account lists; on a token curve pass that wallet's ATA of the quote mint, which must exist.
+
+A SOL curve trades native lamports. Prism unwraps a buy's input from the signer's WSOL account and wraps a sell's output back into it, so the route still starts and ends in WSOL. The signer's first trade on the program creates its volume account and pays its rent (682,375 lamports on 2026-12-24): on a sell the rent comes out of what Prism measures as output, so do one trade ahead or leave room for it.
+
+The swap fails, and the transaction with it, on a complete curve (the coin moved to PumpSwap; `complete` is the byte at data offset 48) and on a cashback coin (byte 82). A leg costs about 55,000 to 70,000 compute units with Prism's own work.
 
 ### Tessera
 
